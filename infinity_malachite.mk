@@ -7,13 +7,16 @@
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 
+# Stock mifaced provides face unlock; do not install a second face service.
+TARGET_FACE_UNLOCK_SUPPORTED := false
+
 # Inherit from device makefile.
 $(call inherit-product, device/xiaomi/malachite/device.mk)
 
 # Project Infinity X
 INFINITY_MAINTAINER := "Zoro"
 TARGET_HAS_UDFPS := true
-WITH_GAPPS := true
+WITH_GAPPS ?= true
 
 # Inherit some common Infinity X stuff.
 $(call inherit-product, vendor/infinity/config/common_full_phone.mk)

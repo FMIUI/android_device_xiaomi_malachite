@@ -92,6 +92,11 @@ PRODUCT_PACKAGES += \
 # and audio_effects.xml entries are in this tree and vendor/xiaomi/malachite.
 $(call inherit-product, hardware/dolby/dolby.mk)
 
+# Stock's DAX tuning with the speaker tuned (configs/dolby/README.md). Headphone,
+# Bluetooth and other outputs stay stock, byte for byte.
+PRODUCT_COPY_FILES += \
+    $(DEVICE_PATH)/configs/dolby/dax-default.xml:$(TARGET_COPY_OUT_VENDOR)/etc/dolby/dax-default.xml
+
 # Bluetooth audio: MediaTek's provider and stock's Bluetooth audio HAL
 # (audio.bluetooth.mt6878) come from vendor/xiaomi/malachite. The AOSP pair
 # uses a separate session library and cannot run beside them.
@@ -198,18 +203,18 @@ PRODUCT_PACKAGES += \
     init.euicc.rc
 
 # Face unlock: stock's AIDL face HAL (mifaced, vendor blobs) on the front
-# camera. frameworks/base talks to it directly; its PixelOS FaceSense provider
-# stays off while ro.face.sense_service is unset.
+# camera. frameworks/base talks to it directly.
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.biometrics.face.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/android.hardware.biometrics.face.xml
 
-# Diagnostics (userdebug). Keep logcat, kernel log included, from every boot
-# in /data/misc/logd, so a bootloop, freeze or reboot can be read afterwards
-# with `adb bugreport` or tools/collect_logs.sh. Up to 32 x 4 MiB. Build with
-# MALACHITE_DIAGNOSTICS=false, or run `adb shell logpersist.stop`, to turn it
-# off. Persisted settings on the phone override these defaults.
-ifneq ($(TARGET_BUILD_VARIANT),user)
-ifneq ($(MALACHITE_DIAGNOSTICS),false)
+# Diagnostics, opt-in: build with MALACHITE_DIAGNOSTICS=true (build_malachite.sh
+# DIAGNOSTIC=1 does) to keep logcat, kernel log included, from every boot in
+# /data/misc/logd, up to 32 x 4 MiB, so a bootloop, freeze or reboot can be read
+# afterwards with `adb bugreport` or tools/collect_logs.sh. Releases leave it out:
+# the persistent writer and logd's kernel log copy cost about 6 % of a core all
+# the time and 0.5-1.5 GB of flash writes a day. Bug reports still carry the
+# logcat buffers, the kernel log and the last boot's logs (pstore).
+ifeq ($(MALACHITE_DIAGNOSTICS),true)
 PRODUCT_PRODUCT_PROPERTIES += \
     persist.logd.logpersistd=logcatd \
     persist.logd.logpersistd.buffer=all \
@@ -217,7 +222,11 @@ PRODUCT_PRODUCT_PROPERTIES += \
     persist.logd.logpersistd.size=32 \
     persist.logd.size=16M \
     ro.logd.kernel=true
-endif
+else
+# logd copies the kernel log into logcat by default in userdebug builds, which
+# releases are (made not debuggable).
+PRODUCT_PRODUCT_PROPERTIES += \
+    ro.logd.kernel=false
 endif
 
 # Fastboot (vendor/lineage adds fastbootd itself since lineage-24.0)
@@ -483,8 +492,12 @@ PRODUCT_PACKAGES += \
     android.hardware.thermal-service.pixel \
     thermal_symlinks
 
+# Stock's mi_thermald tables for every scene and region (configs/mi_thermal =
+# stock OS2.0.208.0 vendor/etc/thermal-*.conf) and the scene switcher stock
+# runs in PowerKeeper (thermal/scene).
 PRODUCT_PACKAGES += \
-    init.mt6878.thermal.rc
+    init.mt6878.thermal.rc \
+    MalachiteThermalScene
 
 PRODUCT_COPY_FILES += \
     $(call find-copy-subdir-files,*,$(DEVICE_PATH)/configs/mi_thermal/,$(TARGET_COPY_OUT_VENDOR)/etc) \

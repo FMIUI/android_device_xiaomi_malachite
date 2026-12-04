@@ -13,5 +13,4 @@ ro.product.camera.livephoto.support=3
 # from product: ro.product.marketname has no label of its own (default_prop),
 # which only init may set, and odm/vendor prop files load as vendor_init.
 ro.product.marketname=POCO X7
-ro.product.marketname=Redmi Note 14 Pro 5G
 import /product/etc/marketname/${ro.boot.board_id}.prop

@@ -415,6 +415,7 @@ PRODUCT_ENFORCE_RRO_TARGETS := *
 
 PRODUCT_PACKAGES += \
     FrameworkResOverlayMalachite \
+    SBHeightOverlayMalachite \
     Launcher3DeviceOverlay \
     SettingsResOverlayMalachite \
     TeleServiceResOverlayMalachite \

@@ -33,3 +33,4 @@ PRODUCT_GMS_CLIENTID_BASE := android-xiaomi
 
 # Boot animation resolution.
 TARGET_BOOT_ANIMATION_RES := 1080
+TARGET_USES_BLUR := true

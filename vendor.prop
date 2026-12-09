@@ -150,6 +150,9 @@ persist.sys.fuse.passthrough.enable=true
 # Graphics
 debug.graphics.game_default_frame_rate.disabled=true
 debug.renderengine.backend=skiaglthreaded
+# Each app's shader cache: one file per entry, up to 32 MiB, instead of one
+# 2 MiB file that is rewritten whole on every save.
+ro.egl.blobcache.multifile=true
 ro.hardware.egl=meow
 ro.hardware.hwcomposer=mtk_common
 ro.hardware.vulkan=mali

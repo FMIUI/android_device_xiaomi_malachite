@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- AOSPA's vendor.lineage.health service is built with the device's
+         lineage_health charging-control settings (input_suspend toggle),
+         but AOSPA hides the feature unless this is set. -->
+    <bool name="config_chargingControlEnabled">true</bool>
+</resources>

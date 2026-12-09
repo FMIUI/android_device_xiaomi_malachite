@@ -640,4 +640,5 @@ PRODUCT_SOURCE_ROOT_DIRS += -vendor/qcom/common
 
 # PenguinOS: maintainer name in Settings > About phone
 PRODUCT_PACKAGES += \
+    FrameworkResPenguinOverlayMalachite \
     SettingsPenguinOverlayMalachite

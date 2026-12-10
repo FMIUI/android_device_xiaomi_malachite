@@ -416,6 +416,11 @@ ro.surface_flinger.has_HDR_display=true
 # The composer does not report Dolby Vision; the Dolby decoders (dolby/codec2)
 # render it, so SurfaceFlinger adds it to the internal display.
 ro.surface_flinger.has_dolby_vision=true
+# Region sampling (status bar and navigation handle contrast) takes a screenshot on the GPU,
+# 6.5 ms each on the Mali-G615 MC2, every 100 ms while the screen changes: about 8 a second during
+# a shade pull, on top of the blur. Sample every 500 ms instead; the colours follow half a second later.
+debug.sf.region_sampling_period_ns=500000000
+debug.sf.region_sampling_timer_timeout_ns=500000000
 ro.surface_flinger.has_wide_color_display=true
 ro.surface_flinger.protected_contents=true
 ro.surface_flinger.uclamp.min=160

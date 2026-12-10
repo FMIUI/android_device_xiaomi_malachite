@@ -716,4 +716,9 @@
          Google services. Aperture stays installed for this only; its camera entries
          are disabled in sysconfig/aperture-qr-scanner.xml. -->
     <string name="config_defaultQrCodeComponent" translatable="false">org.lineageos.aperture/.QrScannerActivity</string>
+
+    <!-- Keep the wallpaper still while the shade opens (stock AOSP zooms it to 1.20). A still
+         wallpaper lets SurfaceFlinger reuse the blurred backdrop behind the shade instead of
+         redrawing and blurring it on every frame, which this GPU cannot fit at 120 Hz. -->
+    <item name="config_wallpaperMaxScale" format="float" type="dimen">1</item>
 </resources>

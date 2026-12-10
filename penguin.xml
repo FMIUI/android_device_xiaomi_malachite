@@ -23,4 +23,6 @@
   <project path="frameworks/native" name="android_frameworks_native" remote="fmiui" revision="celerity" />
   <remove-project name="Project-PenguinOS/frameworks_base" />
   <project path="frameworks/base" name="frameworks_base" remote="fmiui" revision="celerity" />
+  <remove-project name="Project-PenguinOS/penguin_packages_apps_PenguinSystemUI" />
+  <project path="packages/apps/PenguinSystemUI" name="penguin_packages_apps_PenguinSystemUI" remote="fmiui" revision="celerity" />
 </manifest>

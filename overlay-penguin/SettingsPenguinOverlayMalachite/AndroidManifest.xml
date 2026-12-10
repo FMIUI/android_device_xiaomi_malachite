@@ -2,5 +2,5 @@
     package="com.android.settings.overlay.penguin.malachite">
     <overlay android:targetPackage="com.android.settings"
         android:isStatic="true"
-        android:priority="10" />
+        android:priority="1000" />
 </manifest>

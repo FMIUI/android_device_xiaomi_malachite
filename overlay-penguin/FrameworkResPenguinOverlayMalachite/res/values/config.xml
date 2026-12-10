@@ -8,4 +8,31 @@
          lineage_health charging-control settings (input_suspend toggle),
          but AOSPA hides the feature unless this is set. -->
     <bool name="config_chargingControlEnabled">true</bool>
+
+    <!-- AOSPA's product overlay (priority 600) replaces the device's colour modes with AOSP's
+         Natural, Boosted, Saturated and Automatic. Those run SurfaceFlinger on MediaTek's
+         template modes, where wide-colour content such as the camera preview turns reds
+         purple. Restore the panel's PQ modes from FrameworkResOverlayMalachite; the first is
+         the default, and a stored AOSP mode falls back to it. -->
+    <integer-array name="config_availableColorModes">
+        <item>273</item> <!-- 0x111 Native_D65 -->
+        <item>263</item> <!-- 0x107 GM1 -->
+        <item>264</item> <!-- 0x108 GM2 -->
+        <item>265</item> <!-- 0x109 GM3 -->
+        <item>267</item> <!-- 0x10b expert_srgb -->
+    </integer-array>
+    <integer-array name="config_displayCompositionColorModes">
+        <item>273</item>
+        <item>263</item>
+        <item>264</item>
+        <item>265</item>
+        <item>267</item>
+    </integer-array>
+    <integer-array name="config_displayCompositionColorSpaces">
+        <item>0</item> <!-- COLOR_MODE_DEFAULT -->
+        <item>0</item>
+        <item>0</item>
+        <item>0</item>
+        <item>0</item>
+    </integer-array>
 </resources>

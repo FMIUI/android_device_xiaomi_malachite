@@ -6,5 +6,5 @@
     package="android.overlay.penguin.malachite">
     <overlay android:targetPackage="android"
         android:isStatic="true"
-        android:priority="10" />
+        android:priority="1000" />
 </manifest>

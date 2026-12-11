@@ -648,3 +648,8 @@ PRODUCT_PACKAGES += \
     fsck.ntfs \
     mkfs.ntfs \
     mount.ntfs
+
+# TypeFx: typing animations and deletion particles in every text field
+# (framework side in patches/frameworks/base, off until turned on in the app)
+PRODUCT_PACKAGES += \
+    TypeFx

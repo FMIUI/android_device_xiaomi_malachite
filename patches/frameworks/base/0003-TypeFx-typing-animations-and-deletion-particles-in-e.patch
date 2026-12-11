@@ -1,0 +1,1320 @@
+From 49b6d29174c96573c456074bbcb045b99716f51d Mon Sep 17 00:00:00 2001
+From: Zoro <techbloogeratharv@gmai.com>
+Date: Fri, 11 Dec 2026 16:51:50 +0530
+Subject: [PATCH] TypeFx: typing animations and deletion particles in every
+ text field
+
+Bring TypeFx (Jeyemz, MIT License, github.com/UrboiiJeyem/TypeFx) into
+the framework instead of an Xposed module, so it works in every app
+without root: typing animation with a ghost trail, deletion particles
+and a smooth caret in text fields, and deletion particles in Compose
+text.
+
+TextView.onDraw, Layout.draw/drawText and the InputMethodManager calls
+the module hooked now call com.android.internal.widget.typefx.TypeFx
+directly. Settings come from Settings.Global typefx_config, which the
+TypeFx app writes; each process re-reads it at most once a second while
+a text field draws. Without it TypeFx stays off, and while it is off
+TextView only checks a cached flag and Layout a static boolean. Compose
+text is only followed on the main thread, for 10 s after an input method
+touched a field.
+---
+ core/java/android/text/Layout.java            |  14 +
+ .../view/inputmethod/InputMethodManager.java  |   3 +
+ core/java/android/widget/TextView.java        |  19 +
+ .../internal/widget/typefx/ComposeFx.java     | 275 +++++++++
+ .../internal/widget/typefx/Config.java        | 149 +++++
+ .../internal/widget/typefx/FxShapes.java      |  41 ++
+ .../internal/widget/typefx/TextFx.java        | 533 ++++++++++++++++++
+ .../internal/widget/typefx/TypeFx.java        | 125 ++++
+ .../android/internal/widget/typefx/Xp.java    |  16 +
+ 9 files changed, 1175 insertions(+)
+ create mode 100644 core/java/com/android/internal/widget/typefx/ComposeFx.java
+ create mode 100644 core/java/com/android/internal/widget/typefx/Config.java
+ create mode 100644 core/java/com/android/internal/widget/typefx/FxShapes.java
+ create mode 100644 core/java/com/android/internal/widget/typefx/TextFx.java
+ create mode 100644 core/java/com/android/internal/widget/typefx/TypeFx.java
+ create mode 100644 core/java/com/android/internal/widget/typefx/Xp.java
+
+diff --git a/core/java/android/text/Layout.java b/core/java/android/text/Layout.java
+index be040dec..7705dab9 100644
+--- a/core/java/android/text/Layout.java
++++ b/core/java/android/text/Layout.java
+@@ -456,6 +456,11 @@ public abstract class Layout {
+      * @see #draw(Canvas, List, List, Path, Paint, int)
+      */
+     public void draw(Canvas c) {
++        if (com.android.internal.widget.typefx.TypeFx.sActive) {
++            com.android.internal.widget.typefx.TypeFx.drawLayout(this, c,
++                    () -> draw(c, (Path) null, (Paint) null, 0));
++            return;
++        }
+         draw(c, (Path) null, (Paint) null, 0);
+     }
+ 
+@@ -474,6 +479,12 @@ public abstract class Layout {
+     public void draw(
+             Canvas canvas, Path selectionHighlight,
+             Paint selectionHighlightPaint, int cursorOffsetVertical) {
++        if (com.android.internal.widget.typefx.TypeFx.sActive) {
++            com.android.internal.widget.typefx.TypeFx.drawLayout(this, canvas,
++                    () -> draw(canvas, null, null, selectionHighlight, selectionHighlightPaint,
++                            cursorOffsetVertical));
++            return;
++        }
+         draw(canvas, null, null, selectionHighlight, selectionHighlightPaint, cursorOffsetVertical);
+     }
+ 
+@@ -570,6 +581,9 @@ public abstract class Layout {
+      * @param canvas the canvas
+      */
+     public void drawText(@NonNull Canvas canvas) {
++        if (com.android.internal.widget.typefx.TypeFx.sActive) {
++            com.android.internal.widget.typefx.TypeFx.noteLayoutText(this, canvas);
++        }
+         final long lineRange = getLineRangeForDraw(canvas);
+         int firstLine = TextUtils.unpackRangeStartFromLong(lineRange);
+         int lastLine = TextUtils.unpackRangeEndFromLong(lineRange);
+diff --git a/core/java/android/view/inputmethod/InputMethodManager.java b/core/java/android/view/inputmethod/InputMethodManager.java
+index 7f8dd908..b3505c21 100644
+--- a/core/java/android/view/inputmethod/InputMethodManager.java
++++ b/core/java/android/view/inputmethod/InputMethodManager.java
+@@ -2472,6 +2472,7 @@ public final class InputMethodManager {
+      * the visibility of IME.
+      */
+     public boolean showSoftInput(View view, @ShowFlags int flags) {
++        com.android.internal.widget.typefx.TypeFx.onIme(view);
+         // Re-dispatch if there is a context mismatch.
+         final InputMethodManager fallbackImm = getFallbackInputMethodManagerIfNecessary(view);
+         if (fallbackImm != null) {
+@@ -3458,6 +3459,7 @@ public final class InputMethodManager {
+      * @param view The view whose text has changed.
+      */
+     public void restartInput(View view) {
++        com.android.internal.widget.typefx.TypeFx.onIme(view);
+         if (DEBUG) {
+             Log.d(TAG, "restartInput()");
+         }
+@@ -4125,6 +4127,7 @@ public final class InputMethodManager {
+      */
+     public void updateSelection(View view, int selStart, int selEnd,
+             int candidatesStart, int candidatesEnd) {
++        com.android.internal.widget.typefx.TypeFx.onIme(view);
+         // Re-dispatch if there is a context mismatch.
+         final InputMethodManager fallbackImm = getFallbackInputMethodManagerIfNecessary(view);
+         if (fallbackImm != null) {
+diff --git a/core/java/android/widget/TextView.java b/core/java/android/widget/TextView.java
+index 528674ac..3f758083 100644
+--- a/core/java/android/widget/TextView.java
++++ b/core/java/android/widget/TextView.java
+@@ -8640,6 +8640,14 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
+     }
+ 
+     @UnsupportedAppUsage
++    /**
++     * The text's vertical offset inside the view, for TypeFx.
++     * @hide
++     */
++    public int getTypeFxVerticalOffset() {
++        return getVerticalOffset(false);
++    }
++
+     int getVerticalOffset(boolean forceNormal) {
+         int voffset = 0;
+         final int gravity = mGravity & Gravity.VERTICAL_GRAVITY_MASK;
+@@ -9286,6 +9294,17 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
+ 
+     @Override
+     protected void onDraw(Canvas canvas) {
++        // TypeFx: typing animations and deletion particles in text fields, when turned on.
++        if ((mEditor != null || com.android.internal.widget.typefx.TypeFx.sActive)
++                && com.android.internal.widget.typefx.TypeFx.wantsTextView(this)) {
++            com.android.internal.widget.typefx.TypeFx.drawTextView(this, canvas,
++                    () -> drawTextViewContent(canvas));
++            return;
++        }
++        drawTextViewContent(canvas);
++    }
++
++    private void drawTextViewContent(Canvas canvas) {
+         restartMarqueeIfNeeded();
+ 
+         // Draw the background for this view
+diff --git a/core/java/com/android/internal/widget/typefx/ComposeFx.java b/core/java/com/android/internal/widget/typefx/ComposeFx.java
+new file mode 100644
+index 00000000..d06d217f
+--- /dev/null
++++ b/core/java/com/android/internal/widget/typefx/ComposeFx.java
+@@ -0,0 +1,275 @@
++/*
++ * Copyright (c) 2026 Jeyemz (TypeFx, MIT License)
++ * Adapted for PenguinOS from TypeFx's Xposed module.
++ */
++package com.android.internal.widget.typefx;
++
++import android.content.res.Resources;
++import android.graphics.Canvas;
++import android.graphics.Matrix;
++import android.graphics.Paint;
++import android.graphics.RectF;
++import android.os.SystemClock;
++import android.text.Layout;
++import android.view.View;
++
++import java.lang.ref.WeakReference;
++import java.util.ArrayList;
++import java.util.Iterator;
++import java.util.LinkedHashMap;
++import java.util.Map;
++import java.util.Random;
++
++
++/**
++ * EXPERIMENTAL: typing/deleting effect for text drawn through android.text.Layout by
++ * Jetpack Compose (and other custom views). There is no view object to attach to, so
++ * "which field is this" is guessed from canvas position + layout width + text size, and
++ * "is the user typing" from text growing/shrinking by one char right after IME activity.
++ */
++final class ComposeFx {
++    private ComposeFx() {}
++
++    /** Set by the Layout.draw hook; >0 while the outermost Layout.draw is running. */
++    static int depth = 0;
++    private static volatile long lastIme = 0;
++    private static WeakReference<View> composeView;
++    private static FxEntry current;
++
++    private static final Matrix M = new Matrix();
++    private static final float[] V = new float[9];
++    private static final RectF R = new RectF();
++    private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private static final Random RND = new Random();
++
++    private static final LinkedHashMap<Long, FxEntry> MAP = new LinkedHashMap<Long, FxEntry>(64, 0.75f, true) {
++        @Override protected boolean removeEldestEntry(Map.Entry<Long, FxEntry> e) { return size() > 64; }
++    };
++
++    private static final class Anim {
++        final int index; final long start;
++        Anim(int i, long s) { index = i; start = s; }
++    }
++
++    private static final class Particle {
++        float x, y, vx, vy, size; long born; int life;
++    }
++
++    private static final class FxEntry {
++        String last = "";
++        String prev = "";
++        final ArrayList<Anim> anims = new ArrayList<>();
++        final ArrayList<Particle> parts = new ArrayList<>();
++        final ArrayList<Integer> bursts = new ArrayList<>();
++        long animStart;
++        int drawsSince;
++        boolean redrawWorks;
++        boolean logged;
++    }
++
++    // ------------------------------------------------------------------ IME
++
++    /** Whether an input method touched a field recently enough for Compose text to be typing. */
++    static boolean imeRecent(long now) {
++        return now - lastIme < 10000;
++    }
++
++    static void onIme(Object v) {
++        lastIme = SystemClock.uptimeMillis();
++        if (v instanceof View && v.getClass().getName().contains("ComposeView")) {
++            composeView = new WeakReference<>((View) v);
++        }
++    }
++
++    // ------------------------------------------------------------- Layout hooks
++
++    /** @return true if canvas.save() was called (finish() must restore). */
++    static boolean prepare(Layout l, Canvas c) {
++        current = null;
++        if (!Config.COMPOSE_FX) return false;
++        CharSequence cs = l.getText();
++        int len = cs.length();
++        if (len > 300) return false;
++        long now = SystemClock.uptimeMillis();
++        long key = keyOf(l, c);
++        FxEntry e = MAP.get(key);
++        if (e == null) {
++            e = new FxEntry();
++            e.last = cs.toString();
++            MAP.put(key, e);
++            return false;
++        }
++        current = e;
++
++        if (!sameText(e.last, cs)) {
++            String cur = cs.toString();
++            if (now - lastIme < 3000 && !cur.equals(e.prev)) {
++                int ll = e.last.length();
++                if (len == ll + 1 && cur.startsWith(e.last)) {
++                    if (!Config.COMPOSE_TYPING_ANIM) { e.prev = e.last; e.last = cur; return false; }
++                    e.anims.add(new Anim(ll, now));
++                    e.animStart = now;
++                    e.drawsSince = 0;
++                    debug(e, "typing detected (redrawWorks=" + e.redrawWorks + ")");
++                } else if (len == ll - 1 && e.last.startsWith(cur)) {
++                    e.bursts.add(len);
++                }
++            }
++            e.prev = e.last;
++            e.last = cur;
++        }
++
++        for (Iterator<Anim> it = e.anims.iterator(); it.hasNext(); ) {
++            if (now - it.next().start >= Config.TYPE_DURATION_MS) it.remove();
++        }
++        if (e.anims.isEmpty() || !Config.TYPING_ANIM) return false;
++
++        e.drawsSince++;
++        if (!e.redrawWorks && e.drawsSince >= 3 && now - e.animStart >= 30) {
++            e.redrawWorks = true;
++            Xp.log("TypeFx[compose]: redraw works, hiding the real glyph during the animation");
++        }
++        if (!e.redrawWorks) return false; // can't safely hide the real char yet
++
++        c.save();
++        for (Anim a : e.anims) {
++            if (!drawable(cs, a.index)) continue;
++            charRect(l, a.index, R);
++            c.clipOutRect(R);
++        }
++        return true;
++    }
++
++    static void finish(Layout l, Canvas c, boolean saved) {
++        if (saved) c.restore();
++        FxEntry e = current;
++        current = null;
++        if (e == null) return;
++
++        long now = SystemClock.uptimeMillis();
++        CharSequence cs = l.getText();
++        float dp = Resources.getSystem().getDisplayMetrics().density;
++        int color = l.getPaint().getColor();
++        if ((color >>> 24) == 0) color = 0xFFFFFFFF;
++        boolean more = saved;
++
++        if (!e.bursts.isEmpty()) {
++            if (Config.DELETE_PARTICLES) {
++                P.set(l.getPaint());
++                float w = P.measureText("n") * 0.5f;
++                for (int idx : e.bursts) {
++                    int i = Math.max(0, Math.min(idx, cs.length()));
++                    int line = l.getLineForOffset(i);
++                    float cx = l.getPrimaryHorizontal(i) + w;
++                    float cy = (l.getLineTop(line) + l.getLineBottom(line)) * 0.5f;
++                    for (int k = 0; k < Config.PARTICLES_PER_CHAR; k++) {
++                        Particle p = new Particle();
++                        p.x = cx + (RND.nextFloat() - 0.5f) * w;
++                        p.y = cy + (RND.nextFloat() - 0.5f) * dp * 6f;
++                        p.vx = (RND.nextFloat() - 0.5f) * 2f * Config.PARTICLE_SPEED_DP * dp;
++                        p.vy = (-RND.nextFloat() * Config.PARTICLE_SPEED_DP - 8f) * dp;
++                        p.size = (Config.PARTICLE_SIZE_MIN_DP + RND.nextFloat()
++                                * (Config.PARTICLE_SIZE_MAX_DP - Config.PARTICLE_SIZE_MIN_DP)) * dp;
++                        p.born = now;
++                        p.life = Config.PARTICLE_LIFE_MIN_MS + RND.nextInt(Math.max(1,
++                                Config.PARTICLE_LIFE_MAX_MS - Config.PARTICLE_LIFE_MIN_MS));
++                        e.parts.add(p);
++                    }
++                }
++            }
++            e.bursts.clear();
++        }
++
++        if (Config.TYPING_ANIM) {
++            for (Anim a : e.anims) {
++                if (!drawable(cs, a.index)) continue;
++                float t = Math.min(1f, (now - a.start) / (float) Config.TYPE_DURATION_MS);
++                int line = l.getLineForOffset(a.index);
++                float x = l.getPrimaryHorizontal(a.index);
++                float base = l.getLineBaseline(line);
++                P.set(l.getPaint());
++                float w = P.measureText(cs, a.index, a.index + 1);
++                int n = Config.TRAIL_GHOSTS;
++                for (int g = n; g >= 1; g--) {
++                    float tg = t - g * Config.TRAIL_STEP;
++                    if (tg <= 0f) continue;
++                    float am = Config.TRAIL_ALPHA * ((n - g + 1) / (float) (n + 1)) * (1f - t);
++                    TextFx.glyph(c, P, cs, a.index, x, base, w, tg, am, dp, color);
++                }
++                TextFx.glyph(c, P, cs, a.index, x, base, w, t, 1f, dp, color);
++                more = true;
++            }
++        }
++
++        if (!e.parts.isEmpty()) {
++            float g = Config.PARTICLE_GRAVITY_DP * dp;
++            P.reset();
++            P.setAntiAlias(true);
++            for (Iterator<Particle> it = e.parts.iterator(); it.hasNext(); ) {
++                Particle pt = it.next();
++                float age = now - pt.born;
++                if (age >= pt.life) { it.remove(); continue; }
++                float s = age / 1000f;
++                float f = 1f - age / pt.life;
++                P.setColor(color);
++                P.setAlpha((int) ((color >>> 24) * f * 0.9f));
++                FxShapes.draw(c, P, pt.x + pt.vx * s, pt.y + pt.vy * s + 0.5f * g * s * s,
++                        pt.size * (0.5f + 0.5f * f), pt.vx, pt.vy + g * s, pt);
++                more = true;
++            }
++        }
++
++        if (more) {
++            View v = composeView != null ? composeView.get() : null;
++            if (v != null) v.postInvalidateOnAnimation();
++        }
++    }
++
++    // -------------------------------------------------------------- helpers
++
++    private static void debug(FxEntry e, String msg) {
++        if (Config.DEBUG_LOG && !e.logged) {
++            e.logged = true;
++            Xp.log("TypeFx[compose]: " + msg + " view="
++                    + (composeView != null && composeView.get() != null));
++        }
++    }
++
++    private static long keyOf(Layout l, Canvas c) {
++        float tx = 0, ty = 0;
++        try {
++            c.getMatrix(M);
++            M.getValues(V);
++            tx = V[Matrix.MTRANS_X];
++            ty = V[Matrix.MTRANS_Y];
++        } catch (Throwable ignored) { }
++        long h = Math.round(tx);
++        h = h * 31 + Math.round(ty);
++        h = h * 31 + l.getWidth();
++        h = h * 31 + Math.round(l.getPaint().getTextSize() * 10f);
++        return h;
++    }
++
++    private static boolean sameText(String last, CharSequence cs) {
++        return last.length() == cs.length() && last.contentEquals(cs);
++    }
++
++    private static boolean drawable(CharSequence text, int i) {
++        if (i < 0 || i >= text.length()) return false;
++        char ch = text.charAt(i);
++        return !Character.isWhitespace(ch) && !Character.isSurrogate(ch) && !Character.isISOControl(ch);
++    }
++
++    private static void charRect(Layout l, int i, RectF out) {
++        int line = l.getLineForOffset(i);
++        float x0 = l.getPrimaryHorizontal(i);
++        float x1;
++        if (l.getLineForOffset(Math.min(i + 1, l.getText().length())) == line && l.getLineEnd(line) >= i + 1) {
++            x1 = l.getPrimaryHorizontal(i + 1);
++        } else {
++            P.set(l.getPaint());
++            x1 = x0 + P.measureText(l.getText(), i, i + 1);
++        }
++        out.set(Math.min(x0, x1) - 1f, l.getLineTop(line), Math.max(x0, x1) + 1f, l.getLineBottom(line));
++    }
++}
+diff --git a/core/java/com/android/internal/widget/typefx/Config.java b/core/java/com/android/internal/widget/typefx/Config.java
+new file mode 100644
+index 00000000..4457604d
+--- /dev/null
++++ b/core/java/com/android/internal/widget/typefx/Config.java
+@@ -0,0 +1,149 @@
++/*
++ * Copyright (c) 2026 Jeyemz (TypeFx, MIT License)
++ * Adapted for PenguinOS: settings come from Settings.Global, which the TypeFx app writes.
++ */
++package com.android.internal.widget.typefx;
++
++import android.content.Context;
++import android.os.SystemClock;
++import android.provider.Settings;
++
++import java.util.HashMap;
++import java.util.Map;
++import java.util.Objects;
++
++/**
++ * Live settings. The TypeFx app writes every value to Settings.Global {@link #SETTING} as
++ * "key=value;key=value"; each app process re-reads it at most once a second while it draws a
++ * text field. Without the setting, TypeFx stays off.
++ */
++final class Config {
++    private Config() {}
++
++    /** Settings.Global key the TypeFx app writes. Undeclared keys stay readable by every app. */
++    static final String SETTING = "typefx_config";
++
++    /** Writes TypeFx lines to logcat. */
++    static final boolean DEBUG_LOG = false;
++
++    /** Typing animation in Compose text. Off: Compose doesn't redraw per frame, so it can't animate properly. */
++    static final boolean COMPOSE_TYPING_ANIM = false;
++
++    /** Any effect on: the master switch and at least one effect. */
++    static volatile boolean ENABLED = false;
++    /** Deletion particles for Jetpack Compose / custom-drawn text. */
++    static volatile boolean COMPOSE_FX = false;
++
++    static volatile boolean TYPING_ANIM = false;
++    static volatile boolean DELETE_PARTICLES = false;
++    static volatile boolean SMOOTH_CARET = false;
++
++    static volatile int TYPE_DURATION_MS = 280;
++    static volatile float TYPE_START_SCALE = 0.45f;
++    static volatile float TYPE_DROP_DP = 9f;
++    static volatile float TYPE_START_ALPHA = 0.3f;
++    static volatile float TYPE_ALPHA_SPEED = 1.1f;
++    static volatile float TYPE_OVERSHOOT = 1.2f;
++
++    static volatile int TRAIL_GHOSTS = 3;
++    static volatile float TRAIL_ALPHA = 0.35f;
++    static volatile float TRAIL_STEP = 0.07f;
++
++    static volatile int PARTICLES_PER_CHAR = 7;
++    static volatile float PARTICLE_SPEED_DP = 45f;
++    static volatile int PARTICLE_SHAPE = 0, PARTICLE_COLOR = 0;
++    static final int PARTICLE_LIFE_MIN_MS = 220;
++    static final int PARTICLE_LIFE_MAX_MS = 380;
++    static final float PARTICLE_GRAVITY_DP = 90f;
++    static final float PARTICLE_SIZE_MIN_DP = 0.8f;
++    static final float PARTICLE_SIZE_MAX_DP = 1.7f;
++
++    /** Ignore changes bigger than this (paste, setText, autofill). */
++    static final int MAX_BATCH = 3;
++
++    // ---------------------------------------------------------------- loading
++
++    private static long lastCheck;
++    private static String lastRaw;
++    private static boolean loaded;
++
++    /** Re-reads the setting about once a second. */
++    static void maybeReload(Context context) {
++        long now = SystemClock.uptimeMillis();
++        if (loaded && now - lastCheck < 1000) return;
++        lastCheck = now;
++        if (context == null) return;
++        String raw;
++        try {
++            raw = Settings.Global.getString(context.getContentResolver(), SETTING);
++        } catch (Throwable t) {
++            return;
++        }
++        if (loaded && Objects.equals(raw, lastRaw)) return;
++        loaded = true;
++        lastRaw = raw;
++        apply(parse(raw));
++    }
++
++    private static Map<String, String> parse(String raw) {
++        Map<String, String> m = new HashMap<>();
++        if (raw == null) return m;
++        for (String part : raw.split(";")) {
++            int eq = part.indexOf('=');
++            if (eq > 0) m.put(part.substring(0, eq), part.substring(eq + 1));
++        }
++        return m;
++    }
++
++    private static boolean b(Map<String, String> m, String k, boolean d) {
++        String v = m.get(k);
++        return v == null ? d : Boolean.parseBoolean(v);
++    }
++
++    private static int i(Map<String, String> m, String k, int d) {
++        try {
++            String v = m.get(k);
++            return v == null ? d : Integer.parseInt(v);
++        } catch (NumberFormatException e) {
++            return d;
++        }
++    }
++
++    private static float f(Map<String, String> m, String k, float d) {
++        try {
++            String v = m.get(k);
++            return v == null ? d : Float.parseFloat(v);
++        } catch (NumberFormatException e) {
++            return d;
++        }
++    }
++
++    private static void apply(Map<String, String> p) {
++        // No setting at all: TypeFx was never turned on, so stay off.
++        boolean on = !p.isEmpty() && b(p, "enabled", true);
++        TYPING_ANIM = on && b(p, "typing_anim", true);
++        DELETE_PARTICLES = on && b(p, "delete_particles", true);
++        SMOOTH_CARET = on && b(p, "smooth_caret", true);
++        TYPE_DURATION_MS = Math.max(1, i(p, "type_duration", 280));
++        TYPE_START_SCALE = f(p, "type_start_scale", 0.45f);
++        TYPE_DROP_DP = f(p, "type_drop_dp", 9f);
++        TYPE_START_ALPHA = f(p, "type_start_alpha", 0.3f);
++        TYPE_ALPHA_SPEED = f(p, "type_alpha_speed", 1.1f);
++        TYPE_OVERSHOOT = f(p, "type_overshoot", 1.2f);
++        TRAIL_GHOSTS = b(p, "trail_on", true) ? i(p, "trail_ghosts", 3) : 0;
++        TRAIL_ALPHA = f(p, "trail_alpha", 0.35f);
++        PARTICLES_PER_CHAR = i(p, "particles_per_char", 7);
++        PARTICLE_SPEED_DP = f(p, "particle_speed", 45f);
++        PARTICLE_SHAPE = i(p, "particle_shape", 0);
++        PARTICLE_COLOR = i(p, "particle_color", 0);
++        boolean was = ENABLED;
++        ENABLED = TYPING_ANIM || DELETE_PARTICLES || SMOOTH_CARET;
++        if (was && !ENABLED) {
++            try {
++                TextFx.releaseAll();
++            } catch (Throwable ignored) { }
++        }
++        COMPOSE_FX = ENABLED && b(p, "compose_fx", true);
++        TypeFx.sActive = ENABLED;
++    }
++}
+diff --git a/core/java/com/android/internal/widget/typefx/FxShapes.java b/core/java/com/android/internal/widget/typefx/FxShapes.java
+new file mode 100644
+index 00000000..0c97281a
+--- /dev/null
++++ b/core/java/com/android/internal/widget/typefx/FxShapes.java
+@@ -0,0 +1,41 @@
++/*
++ * Copyright (c) 2026 Jeyemz (TypeFx, MIT License)
++ * Adapted for PenguinOS from TypeFx's Xposed module.
++ */
++package com.android.internal.widget.typefx;
++
++import android.content.res.Resources;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
++import android.os.Build;
++
++/** Draws one deletion particle in the chosen shape and color. */
++final class FxShapes {
++
++    static void draw(Canvas c, Paint p, float x, float y, float r, float vx, float vy, Object seed) {
++        int alpha = p.getAlpha();
++        if (Config.PARTICLE_COLOR == 1) {
++            int accent = Build.VERSION.SDK_INT >= 31
++                    ? Resources.getSystem().getColor(android.R.color.system_accent1_200, null)
++                    : 0xFFB3C7F0;
++            p.setColor(accent);
++            p.setAlpha(alpha);
++        } else if (Config.PARTICLE_COLOR == 2) {
++            float hue = (System.identityHashCode(seed) & 0x7fffffff) % 360;
++            p.setColor(Color.HSVToColor(alpha, new float[]{hue, 0.7f, 1f}));
++        }
++        if (Config.PARTICLE_SHAPE == 1) {
++            c.drawRect(x - r, y - r, x + r, y + r, p);
++        } else if (Config.PARTICLE_SHAPE == 2) {
++            // spark: a short streak along the direction of travel
++            float len = (float) Math.hypot(vx, vy);
++            float k = len > 0 ? r * 3f / len : 0;
++            p.setStrokeWidth(r * 0.8f);
++            p.setStrokeCap(Paint.Cap.ROUND);
++            c.drawLine(x, y, x - vx * k, y - vy * k, p);
++        } else {
++            c.drawCircle(x, y, r, p);
++        }
++    }
++}
+diff --git a/core/java/com/android/internal/widget/typefx/TextFx.java b/core/java/com/android/internal/widget/typefx/TextFx.java
+new file mode 100644
+index 00000000..31cb25dc
+--- /dev/null
++++ b/core/java/com/android/internal/widget/typefx/TextFx.java
+@@ -0,0 +1,533 @@
++/*
++ * Copyright (c) 2026 Jeyemz (TypeFx, MIT License)
++ * Adapted for PenguinOS from TypeFx's Xposed module.
++ */
++package com.android.internal.widget.typefx;
++
++import android.graphics.Canvas;
++import android.graphics.Matrix;
++import android.graphics.Paint;
++import android.graphics.RectF;
++import android.graphics.drawable.Drawable;
++import android.os.Build;
++import android.os.SystemClock;
++import android.text.Editable;
++import android.text.Spannable;
++import android.text.Spanned;
++import android.text.style.ForegroundColorSpan;
++import android.text.InputType;
++import android.text.Layout;
++import android.text.TextWatcher;
++import android.util.TypedValue;
++import android.widget.EditText;
++import android.widget.TextView;
++
++import java.util.ArrayList;
++import java.util.Iterator;
++import java.util.Random;
++import java.util.WeakHashMap;
++
++
++/** Per-TextView (editable) animation state + drawing. */
++final class TextFx {
++    private TextFx() {}
++
++    private static final WeakHashMap<TextView, State> STATES = new WeakHashMap<>();
++    private static final Random RND = new Random();
++
++    private static final class Anim {
++        final int index;
++        final long start;
++        Object span;   // hides the real glyph while the animated copy is drawn
++        Anim(int index, long start) { this.index = index; this.start = start; }
++    }
++
++    private static final class Particle {
++        float x, y, vx, vy, size;
++        long born;
++        int life;
++    }
++
++    private static final class State {
++        final ArrayList<Anim> anims = new ArrayList<>();
++        final ArrayList<Particle> particles = new ArrayList<>();
++        final ArrayList<Integer> bursts = new ArrayList<>();
++        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        final RectF rect = new RectF();
++        // smooth caret
++        float lastCaretX = Float.NaN;   // caret x as last displayed
++        float caretFrom = Float.NaN;
++        long caretStart = 0;
++        Drawable caretDrawable;
++        boolean caretLookedUp;
++        int accent;
++        boolean accentLookedUp;
++        // where the app really draws its text (relative to the canvas at onDraw entry)
++        float realDx, realDy;
++        boolean haveReal;
++        boolean cursorHidden;
++        int tgField = -1;   // -1 unknown, 0 no, 1 Telegram-style field
++        boolean loggedChange;
++    }
++
++    // ---------------------------------------------------------------- hooks
++
++    // ---- measuring where the app really draws the text (custom fields shift the canvas)
++    private static TextView curTv;
++    private static float entryTx, entryTy;
++    private static final Matrix MAT = new Matrix();
++    private static final float[] MV = new float[9];
++
++    @SuppressWarnings("deprecation")
++    private static boolean readTrans(Canvas c, float[] out) {
++        try {
++            c.getMatrix(MAT);
++            MAT.getValues(MV);
++            out[0] = MV[Matrix.MTRANS_X];
++            out[1] = MV[Matrix.MTRANS_Y];
++            return true;
++        } catch (Throwable t) {
++            return false;
++        }
++    }
++
++    private static final float[] TMP = new float[2];
++
++    private static int dbgCount;
++
++    /** Temporary: logs every Layout draw seen, to find out who draws Telegram's text. */
++    static void dbg(String what, Layout l, Canvas c, int tvDepth, int composeDepth) {
++        if (!Config.DEBUG_LOG || dbgCount > 40) return;
++        if (curTv == null && tvDepth == 0) return;       // only while an editor is drawing
++        dbgCount++;
++        float ty = readTrans(c, TMP) ? TMP[1] : Float.NaN;
++        TextView tv = curTv;
++        Xp.log("dbg " + what + " tvDepth=" + tvDepth + " cDepth=" + composeDepth
++                + " cur=" + (tv != null ? tv.getClass().getName() : "null")
++                + " sameLayout=" + (tv != null && tv.getLayout() == l)
++                + " layoutCls=" + l.getClass().getSimpleName()
++                + " len=" + (l.getText() == null ? -1 : l.getText().length())
++                + " ty=" + ty + " entryTy=" + entryTy);
++    }
++
++    /** Called when the text layout of the field being drawn is drawn: remembers its real offset. */
++    static void noteLayoutDraw(Layout l, Canvas c) {
++        TextView tv = curTv;
++        if (tv == null) return;
++        CharSequence lt = l.getText();
++        CharSequence vt = tv.getText();
++        if (tv.getLayout() != l && lt != vt && !(lt != null && vt != null && lt.length() == vt.length()
++                && lt.toString().equals(vt.toString()))) return;
++        State st = STATES.get(tv);
++        if (st == null || !readTrans(c, TMP)) return;
++        st.realDx = TMP[0] - entryTx;
++        st.realDy = TMP[1] - entryTy;
++        st.haveReal = true;
++    }
++
++    /** Any TextView that is currently acting as a text editor (EditText or custom editable). */
++    static boolean isEditor(Object o) {
++        if (!(o instanceof TextView)) return false;
++        if (o instanceof EditText) return true;
++        try {
++            return ((TextView) o).onCheckIsTextEditor();
++        } catch (Throwable t) {
++            return false;
++        }
++    }
++
++    /**
++     * Housekeeping before the field draws. Nothing is clipped or saved on the canvas any more
++     * (that made some apps, like Telegram, draw their text too low); real glyphs are hidden
++     * with a transparent span instead.
++     *
++     * @return always false (kept so callers do not change)
++     */
++    static boolean before(final TextView tv, Canvas canvas) {
++        Config.maybeReload(tv.getContext());
++        curTv = tv;
++        if (readTrans(canvas, TMP)) { entryTx = TMP[0]; entryTy = TMP[1]; }
++        State st = STATES.get(tv);
++        if (st == null) {
++            st = new State();
++            STATES.put(tv, st);
++            attach(tv, st);
++            if (Config.DEBUG_LOG) {
++                Xp.log("TypeFx: editor seen " + tv.getClass().getName()
++                        + " in " + tv.getContext().getPackageName());
++            }
++            return false;
++        }
++        long now = SystemClock.uptimeMillis();
++        CharSequence text = tv.getText();
++        for (Iterator<Anim> it = st.anims.iterator(); it.hasNext(); ) {
++            Anim a = it.next();
++            if (!Config.TYPING_ANIM || now - a.start >= Config.TYPE_DURATION_MS) {
++                dropSpan(text, a);
++                it.remove();
++            }
++        }
++        if (!caretAnimating(st, now)) showCursor(tv, st);
++        return false;
++    }
++
++    /**
++     * Telegram (and its forks) draw their input box with EditTextBoldCursor, which moves the canvas
++     * down by the top padding itself and makes getExtendedPaddingTop() answer 0 during the draw.
++     * Adding the padding again put our letters about one padding too low. The vertical-centering offset still applies (the search bar needs it).
++     */
++    private static boolean isTelegramField(TextView tv, State st) {
++        if (st.tgField < 0) {
++            st.tgField = 0;
++            for (Class<?> c = tv.getClass(); c != null && c != TextView.class; c = c.getSuperclass()) {
++                if (c.getName().endsWith("EditTextBoldCursor")) { st.tgField = 1; break; }
++            }
++        }
++        return st.tgField == 1;
++    }
++
++    private static void dropSpan(CharSequence text, Anim a) {
++        Object sp = a.span;
++        a.span = null;
++        if (sp != null && text instanceof Spannable) {
++            try { ((Spannable) text).removeSpan(sp); } catch (Throwable ignored) { }
++        }
++    }
++
++    private static void hideCursor(TextView tv, State st) {
++        if (!Config.SMOOTH_CARET) return;
++        try {
++            if (!st.cursorHidden && tv.isCursorVisible()) {
++                tv.setCursorVisible(false);
++                st.cursorHidden = true;
++            }
++        } catch (Throwable ignored) { }
++    }
++
++    /** TypeFx was turned off: give back every caret it hid, since after() won't run again. */
++    static void releaseAll() {
++        for (java.util.Map.Entry<TextView, State> en : new ArrayList<>(STATES.entrySet())) {
++            TextView tv = en.getKey();
++            if (tv != null) showCursor(tv, en.getValue());
++        }
++    }
++
++    private static void showCursor(final TextView tv, State st) {
++        if (!st.cursorHidden) return;
++        st.cursorHidden = false;
++        tv.post(new Runnable() {
++            @Override public void run() {
++                try { tv.setCursorVisible(true); } catch (Throwable ignored) { }
++            }
++        });
++    }
++
++    static void after(TextView tv, Canvas canvas, boolean saved) {
++        if (saved) canvas.restore();
++        if (curTv == tv) curTv = null;
++        State st = STATES.get(tv);
++        if (st == null) return;
++
++        Layout l = tv.getLayout();
++        if (l == null) return;
++        CharSequence text = tv.getText();
++        long now = SystemClock.uptimeMillis();
++        float dp = tv.getResources().getDisplayMetrics().density;
++        float offX = st.haveReal ? st.realDx : tv.getCompoundPaddingLeft();
++        float offY = st.haveReal ? st.realDy
++                : (isTelegramField(tv, st) ? vOffset(tv) : tv.getExtendedPaddingTop() + vOffset(tv));
++        int color = tv.getCurrentTextColor();
++        boolean more = false;
++
++        // spawn pending deletion bursts
++        if (!st.bursts.isEmpty()) {
++            if (Config.DELETE_PARTICLES) {
++                st.paint.set(tv.getPaint());
++                float w = st.paint.measureText("n") * 0.5f;
++                for (int idx : st.bursts) {
++                    int i = Math.max(0, Math.min(idx, text.length()));
++                    int line = l.getLineForOffset(i);
++                    float cx = l.getPrimaryHorizontal(i) + w;
++                    float cy = (l.getLineTop(line) + l.getLineBottom(line)) * 0.5f;
++                    for (int k = 0; k < Config.PARTICLES_PER_CHAR; k++) {
++                        Particle p = new Particle();
++                        p.x = cx + (RND.nextFloat() - 0.5f) * w;
++                        p.y = cy + (RND.nextFloat() - 0.5f) * dp * 6f;
++                        p.vx = (RND.nextFloat() - 0.5f) * 2f * Config.PARTICLE_SPEED_DP * dp;
++                        p.vy = (-RND.nextFloat() * Config.PARTICLE_SPEED_DP - 8f) * dp;
++                        p.size = (Config.PARTICLE_SIZE_MIN_DP
++                                + RND.nextFloat() * (Config.PARTICLE_SIZE_MAX_DP - Config.PARTICLE_SIZE_MIN_DP)) * dp;
++                        p.born = now;
++                        p.life = Config.PARTICLE_LIFE_MIN_MS
++                                + RND.nextInt(Math.max(1, Config.PARTICLE_LIFE_MAX_MS - Config.PARTICLE_LIFE_MIN_MS));
++                        st.particles.add(p);
++                    }
++                }
++            }
++            st.bursts.clear();
++        }
++
++        canvas.save();
++        canvas.translate(offX, offY);
++
++        // typing animation (+ ghost trail)
++        if (Config.TYPING_ANIM) {
++            for (Iterator<Anim> it = st.anims.iterator(); it.hasNext(); ) {
++                Anim a = it.next();
++                float t = (now - a.start) / (float) Config.TYPE_DURATION_MS;
++                if (t >= 1f || a.index >= text.length()) { dropSpan(text, a); it.remove(); continue; }
++                if (!drawable(text, a.index)) continue;
++                more = true;
++
++                int line = l.getLineForOffset(a.index);
++                float x = l.getPrimaryHorizontal(a.index);
++                float base = l.getLineBaseline(line);
++                Paint p = st.paint;
++                p.set(tv.getPaint());
++                float w = p.measureText(text, a.index, a.index + 1);
++
++                // ghosts first (behind the real glyph)
++                int n = Config.TRAIL_GHOSTS;
++                for (int g = n; g >= 1; g--) {
++                    float tg = t - g * Config.TRAIL_STEP;
++                    if (tg <= 0f) continue;
++                    float fade = 1f - t; // trail disappears as the glyph lands
++                    float am = Config.TRAIL_ALPHA * ((n - g + 1) / (float) (n + 1)) * fade;
++                    glyph(canvas, p, text, a.index, x, base, w, tg, am, dp, color);
++                }
++                glyph(canvas, p, text, a.index, x, base, w, t, 1f, dp, color);
++            }
++        }
++
++        // deletion particles
++        if (!st.particles.isEmpty()) {
++            float g = Config.PARTICLE_GRAVITY_DP * dp;
++            Paint p = st.paint;
++            p.reset();
++            p.setAntiAlias(true);
++            for (Iterator<Particle> it = st.particles.iterator(); it.hasNext(); ) {
++                Particle pt = it.next();
++                float age = now - pt.born;
++                if (age >= pt.life) { it.remove(); continue; }
++                more = true;
++                float s = age / 1000f;
++                float px = pt.x + pt.vx * s;
++                float py = pt.y + pt.vy * s + 0.5f * g * s * s;
++                float f = 1f - age / pt.life;
++                p.setColor(color);
++                p.setAlpha((int) ((color >>> 24) * f * 0.9f));
++                FxShapes.draw(canvas, p, px, py, pt.size * (0.5f + 0.5f * f), pt.vx, pt.vy + g * s, pt);
++            }
++        }
++
++        // smooth caret
++        int sel = tv.getSelectionStart();
++        if (sel >= 0 && sel == tv.getSelectionEnd() && sel <= text.length()) {
++            float cur = l.getPrimaryHorizontal(sel);
++            if (Config.SMOOTH_CARET && caretAnimating(st, now) && !Float.isNaN(st.caretFrom)) {
++                float ct = (now - st.caretStart) / (float) Config.TYPE_DURATION_MS;
++                float x = st.caretFrom + (cur - st.caretFrom) * quint(Math.min(1f, ct));
++                drawCaret(tv, st, canvas, l, sel, x, dp);
++                st.lastCaretX = x;
++                more = true;
++            } else {
++                st.lastCaretX = cur;
++            }
++        }
++
++        canvas.restore();
++        if (more) tv.postInvalidateOnAnimation();
++    }
++
++    // temporary diagnostics: why is the text drawn low while animating?
++    private static int diagCount;
++    private static long diagLast;
++
++    private static void diag(TextView tv, State st, Layout l) {
++        if (!Config.DEBUG_LOG || diagCount > 60) return;
++        long now = SystemClock.uptimeMillis();
++        boolean anim = !st.anims.isEmpty();
++        if (!anim && now - diagLast < 1500) return;
++        if (anim && now - diagLast < 60) return;
++        diagLast = now;
++        diagCount++;
++        float dp = tv.getResources().getDisplayMetrics().density;
++        int vo = vOffset(tv);
++        Xp.log("diag " + (anim ? "ANIM" : "idle") + " dp=" + dp
++                + " haveReal=" + st.haveReal + " realDy=" + st.realDy + " realDx=" + st.realDx
++                + " extTop=" + tv.getExtendedPaddingTop() + " vOff=" + vo
++                + " viewH=" + tv.getHeight() + " layoutH=" + l.getHeight()
++                + " lines=" + l.getLineCount() + " gravity=0x" + Integer.toHexString(tv.getGravity())
++                + " scrollY=" + tv.getScrollY() + " transY=" + tv.getTranslationY()
++                + " padT=" + tv.getPaddingTop() + " padB=" + tv.getPaddingBottom()
++                + " cls=" + tv.getClass().getName());
++    }
++
++    // -------------------------------------------------------------- drawing
++
++    static void glyph(Canvas canvas, Paint p, CharSequence text, int i,
++                              float x, float base, float w, float t, float alphaMul,
++                              float dp, int color) {
++        float b = move(t);
++        float aa = Config.TYPE_START_ALPHA
++                + (1f - Config.TYPE_START_ALPHA) * Math.min(1f, t * Config.TYPE_ALPHA_SPEED);
++        p.setColor(color);
++        int alpha = (int) ((color >>> 24) * aa * alphaMul);
++        p.setAlpha(Math.max(0, Math.min(255, alpha)));
++        float scale = Config.TYPE_START_SCALE + (1f - Config.TYPE_START_SCALE) * b;
++        float dy = (1f - b) * Config.TYPE_DROP_DP * dp;
++        canvas.save();
++        canvas.translate(x + w * 0.5f, base + dy);
++        canvas.scale(scale, scale, 0f, p.ascent() * 0.5f);
++        canvas.drawText(text, i, i + 1, -w * 0.5f, 0f, p);
++        canvas.restore();
++    }
++
++    private static void drawCaret(TextView tv, State st, Canvas canvas, Layout l, int sel, float x, float dp) {
++        int line = l.getLineForOffset(sel);
++        int top = l.getLineTop(line);
++        int bottom = l.getLineBottom(line);
++        Drawable cd = caretDrawable(tv, st);
++        if (cd != null) {
++            int w = cd.getIntrinsicWidth();
++            if (w <= 0) w = Math.round(2f * dp);
++            int left = Math.round(x - w / 2f);
++            cd.setBounds(left, top, left + w, bottom);
++            cd.draw(canvas);
++        } else {
++            Paint p = st.paint;
++            p.reset();
++            p.setAntiAlias(true);
++            p.setColor(accent(tv, st));
++            canvas.drawRect(x - dp, top, x + dp, bottom, p);
++        }
++    }
++
++    private static Drawable caretDrawable(TextView tv, State st) {
++        if (!st.caretLookedUp) {
++            st.caretLookedUp = true;
++            try {
++                if (Build.VERSION.SDK_INT >= 29) {
++                    Drawable d = tv.getTextCursorDrawable();
++                    if (d != null && d.getConstantState() != null) {
++                        st.caretDrawable = d.getConstantState().newDrawable().mutate();
++                    }
++                }
++            } catch (Throwable ignored) { }
++        }
++        return st.caretDrawable;
++    }
++
++    private static int accent(TextView tv, State st) {
++        if (!st.accentLookedUp) {
++            st.accentLookedUp = true;
++            TypedValue tvl = new TypedValue();
++            st.accent = tv.getContext().getTheme().resolveAttribute(android.R.attr.colorAccent, tvl, true)
++                    ? tvl.data : tv.getCurrentTextColor();
++        }
++        return st.accent;
++    }
++
++    // -------------------------------------------------------------- helpers
++
++    /** Steep ease-out (fast start, long glide) for position/scale. */
++    private static float quint(float t) {
++        float u = 1f - t;
++        return 1f - u * u * u * u * u;
++    }
++
++    /** quint + a small overshoot that settles back to exactly 1 at t=1. */
++    private static float move(float t) {
++        float over = Config.TYPE_OVERSHOOT * 0.12f * (float) Math.sin(Math.PI * t) * (1f - t);
++        return quint(t) + over;
++    }
++
++    private static boolean caretAnimating(State st, long now) {
++        return Config.SMOOTH_CARET && st.caretStart != 0
++                && now - st.caretStart < Config.TYPE_DURATION_MS;
++    }
++
++    private static boolean drawable(CharSequence text, int i) {
++        if (i < 0 || i >= text.length()) return false;
++        char c = text.charAt(i);
++        return !Character.isWhitespace(c) && !Character.isSurrogate(c) && !Character.isISOControl(c);
++    }
++
++    private static void charRect(TextView tv, Layout l, int i, RectF out, Paint scratch) {
++        int line = l.getLineForOffset(i);
++        float x0 = l.getPrimaryHorizontal(i);
++        float x1;
++        if (i + 1 <= tv.getText().length() && l.getLineForOffset(i + 1) == line
++                && l.getLineEnd(line) >= i + 1) {
++            x1 = l.getPrimaryHorizontal(i + 1);
++        } else {
++            scratch.set(tv.getPaint());
++            x1 = x0 + scratch.measureText(tv.getText(), i, i + 1);
++        }
++        out.set(Math.min(x0, x1) - 1f, l.getLineTop(line), Math.max(x0, x1) + 1f, l.getLineBottom(line));
++    }
++
++    private static int vOffset(TextView tv) {
++        return tv.getTypeFxVerticalOffset();
++    }
++
++    private static boolean isPassword(TextView tv) {
++        int type = tv.getInputType();
++        int v = type & InputType.TYPE_MASK_VARIATION;
++        int cls = type & InputType.TYPE_MASK_CLASS;
++        if (cls == InputType.TYPE_CLASS_TEXT) {
++            return v == InputType.TYPE_TEXT_VARIATION_PASSWORD
++                    || v == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
++                    || v == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD;
++        }
++        return cls == InputType.TYPE_CLASS_NUMBER && v == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
++    }
++
++    private static void startCaret(TextView tv, State st, long now) {
++        if (!Config.SMOOTH_CARET || Float.isNaN(st.lastCaretX)) return;
++        hideCursor(tv, st);
++        st.caretFrom = st.lastCaretX;
++        st.caretStart = now;
++    }
++
++    private static void attach(final TextView tv, final State st) {
++        tv.addTextChangedListener(new TextWatcher() {
++            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
++            @Override public void afterTextChanged(Editable s) {}
++
++            @Override
++            public void onTextChanged(CharSequence s, int start, int before, int count) {
++                if (Config.DEBUG_LOG && !st.loggedChange) {
++                    st.loggedChange = true;
++                    Xp.log("TypeFx: text changed in " + tv.getClass().getName()
++                            + " focus=" + tv.hasFocus() + " pw=" + isPassword(tv)
++                            + " before=" + before + " count=" + count);
++                }
++                if (!tv.hasFocus() || isPassword(tv)) return;
++                long now = SystemClock.uptimeMillis();
++                int added = count - before;
++                if (added > 0 && added <= Config.MAX_BATCH) {
++                    for (int i = start + before; i < start + count; i++) {
++                        Anim an = new Anim(i, now);
++                        if (Config.TYPING_ANIM && drawable(s, i) && s instanceof Spannable) {
++                            try {
++                                an.span = new ForegroundColorSpan(0x00000000);
++                                ((Spannable) s).setSpan(an.span, i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++                            } catch (Throwable t) {
++                                an.span = null;
++                            }
++                        }
++                        // without a span the real glyph can't be hidden, so don't animate it
++                        if (an.span != null || !Config.TYPING_ANIM) st.anims.add(an);
++                    }
++                    startCaret(tv, st, now);
++                    tv.postInvalidateOnAnimation();
++                } else if (added < 0 && -added <= Config.MAX_BATCH) {
++                    for (int k = 0; k < -added; k++) st.bursts.add(start + count);
++                    startCaret(tv, st, now);
++                    tv.postInvalidateOnAnimation();
++                }
++            }
++        });
++    }
++}
+diff --git a/core/java/com/android/internal/widget/typefx/TypeFx.java b/core/java/com/android/internal/widget/typefx/TypeFx.java
+new file mode 100644
+index 00000000..ff9a1fb1
+--- /dev/null
++++ b/core/java/com/android/internal/widget/typefx/TypeFx.java
+@@ -0,0 +1,125 @@
++/*
++ * Copyright (c) 2026 Jeyemz (TypeFx, MIT License)
++ * Adapted for PenguinOS: the hooks TypeFx's Xposed module placed on TextView, Layout and
++ * InputMethodManager, called from those classes directly so they work in every app.
++ */
++package com.android.internal.widget.typefx;
++
++import android.graphics.Canvas;
++import android.os.Looper;
++import android.os.SystemClock;
++import android.text.Layout;
++import android.view.View;
++import android.widget.TextView;
++
++/**
++ * Typing animations, a ghost trail, deletion particles and a smooth caret for text fields,
++ * set in the TypeFx app. Off unless that app has turned it on.
++ *
++ * @hide
++ */
++public final class TypeFx {
++    private TypeFx() {}
++
++    /** Whether TypeFx is on in this process: read by Layout before it calls in, to stay cheap. */
++    public static volatile boolean sActive = false;
++
++    /** >0 while a TextView.onDraw is running (those are handled by TextFx, not ComposeFx). */
++    static int tvDepth = 0;
++    static long tvEnter = 0;
++    /** The thread drawing that TextView; Layouts drawn on other threads aren't its text. */
++    static Thread tvThread;
++
++    /**
++     * Whether TextView.onDraw should go through {@link #drawTextView}: every TextView while TypeFx
++     * is on, so Layouts drawn inside plain text aren't taken for Compose text.
++     */
++    public static boolean wantsTextView(TextView tv) {
++        Config.maybeReload(tv.getContext());
++        return Config.ENABLED;
++    }
++
++    /** TextView.onDraw for a text field; {@code draw} is the original drawing. */
++    public static void drawTextView(TextView tv, Canvas canvas, Runnable draw) {
++        boolean saved = false;
++        boolean editor = false;
++        try {
++            if (tvDepth == 0) tvThread = Thread.currentThread();
++            tvDepth++;
++            tvEnter = SystemClock.uptimeMillis();
++            editor = TextFx.isEditor(tv);
++            if (editor) saved = TextFx.before(tv, canvas);
++        } catch (Throwable t) {
++            Xp.log("before: " + t);
++        }
++        try {
++            draw.run();
++        } finally {
++            try {
++                if (tvDepth > 0) tvDepth--;
++                if (editor) TextFx.after(tv, canvas, saved);
++            } catch (Throwable t) {
++                Xp.log("after: " + t);
++            }
++        }
++    }
++
++    /** Layout.draw: Compose and custom views draw their text here; {@code draw} is the original. */
++    public static void drawLayout(Layout layout, Canvas canvas, Runnable draw) {
++        if (tvDepth > 0 && Thread.currentThread() != tvThread) {
++            draw.run();
++            return;
++        }
++        boolean outer = false;
++        boolean saved = false;
++        try {
++            long now = SystemClock.uptimeMillis();
++            if (tvDepth > 0 && now - tvEnter > 250) tvDepth = 0; // stale
++            if (tvDepth > 0) TextFx.noteLayoutDraw(layout, canvas);
++            // ComposeFx keeps its state in statics: follow only the main thread's drawing.
++            if (tvDepth == 0 && ComposeFx.depth == 0 && ComposeFx.imeRecent(now)
++                    && Looper.myLooper() == Looper.getMainLooper()) {
++                ComposeFx.depth = 1;
++                outer = true;
++                saved = ComposeFx.prepare(layout, canvas);
++            }
++        } catch (Throwable t) {
++            Xp.log("[compose] before: " + t);
++        }
++        try {
++            draw.run();
++        } finally {
++            if (outer) {
++                try {
++                    ComposeFx.depth = 0;
++                    ComposeFx.finish(layout, canvas, saved);
++                } catch (Throwable t) {
++                    ComposeFx.depth = 0;
++                    Xp.log("[compose] after: " + t);
++                }
++            }
++        }
++    }
++
++    /** Layout.drawText: what an editor really uses to draw text; tells TextFx where. */
++    public static void noteLayoutText(Layout layout, Canvas canvas) {
++        try {
++            if (tvDepth > 0 && Thread.currentThread() == tvThread) {
++                TextFx.noteLayoutDraw(layout, canvas);
++            }
++        } catch (Throwable t) {
++            Xp.log("[text] " + t);
++        }
++    }
++
++    /** InputMethodManager calls for {@code view}: typing is about to happen there. */
++    public static void onIme(View view) {
++        if (view == null) return;
++        try {
++            Config.maybeReload(view.getContext());
++            if (Config.COMPOSE_FX) ComposeFx.onIme(view);
++        } catch (Throwable t) {
++            Xp.log("ime: " + t);
++        }
++    }
++}
+diff --git a/core/java/com/android/internal/widget/typefx/Xp.java b/core/java/com/android/internal/widget/typefx/Xp.java
+new file mode 100644
+index 00000000..26916e0c
+--- /dev/null
++++ b/core/java/com/android/internal/widget/typefx/Xp.java
+@@ -0,0 +1,16 @@
++/*
++ * Copyright (c) 2026 Jeyemz (TypeFx, MIT License)
++ * Adapted for PenguinOS: logging without the Xposed API.
++ */
++package com.android.internal.widget.typefx;
++
++import android.util.Log;
++
++/** Logging. */
++final class Xp {
++    private Xp() {}
++
++    static void log(String msg) {
++        Log.i("TypeFx", msg);
++    }
++}
+-- 
+2.43.0
+

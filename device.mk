@@ -642,3 +642,9 @@ PRODUCT_SOURCE_ROOT_DIRS += -vendor/qcom/common
 PRODUCT_PACKAGES += \
     FrameworkResPenguinOverlayMalachite \
     SettingsPenguinOverlayMalachite
+
+# PenguinOS: NTFS USB drives, as on LineageOS. vold (patches/system/vold) runs these.
+PRODUCT_PACKAGES += \
+    fsck.ntfs \
+    mkfs.ntfs \
+    mount.ntfs

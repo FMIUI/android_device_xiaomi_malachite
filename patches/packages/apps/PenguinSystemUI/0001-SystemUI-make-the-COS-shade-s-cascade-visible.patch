@@ -1,0 +1,142 @@
+From 5d16a11810fda280eac3bdf9385ff884aefbe7d4 Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Fri, 11 Dec 2026 16:24:54 +0530
+Subject: [PATCH] SystemUI: make the COS shade's cascade visible
+
+On a quick pull the COS Control Centre and notification cascade was
+over before it could be seen: the reveal settled in 0.2 s once the
+finger lifted, the modules dropped from only 24 to 80 dp and grew from
+90%, and a full reveal took 360 dp of travel.
+
+Settle in 0.32 s, drop the modules from 36 dp plus 12 dp per module and
+grow them from 85%, and spread a full reveal over 420 dp. The motion can
+be stretched further while tuning with debug.penguin.cos_motion_scale
+(0.5 to 3), read when SystemUI starts.
+---
+ .../qs/composefragment/CosMotionModifiers.kt    | 17 +++++++++++++----
+ .../transitions/CosShadeTransitions.kt          | 16 ++++++++++++++++
+ .../transitions/OverlayShadeSwitchTransition.kt |  4 +++-
+ .../penguin/systemui/qs/PenguinShadeMotion.kt   |  5 +++--
+ 4 files changed, 35 insertions(+), 7 deletions(-)
+
+diff --git a/src/com/android/systemui/qs/composefragment/CosMotionModifiers.kt b/src/com/android/systemui/qs/composefragment/CosMotionModifiers.kt
+index 9e4298f..23f647c 100644
+--- a/src/com/android/systemui/qs/composefragment/CosMotionModifiers.kt
++++ b/src/com/android/systemui/qs/composefragment/CosMotionModifiers.kt
+@@ -50,6 +50,7 @@ import com.android.systemui.penguin.CosFeature
+ import com.android.systemui.penguin.rememberCosFeature
+ import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
+ import com.android.systemui.qs.ui.composable.LocalQsHostTransition
++import com.android.systemui.scene.ui.composable.transitions.cosMotionScale
+ import kotlin.math.PI
+ import kotlin.math.pow
+ 
+@@ -61,8 +62,12 @@ private const val CASCADE_STEP = 0.07f
+ /** Modules the cascade is spread over; later ones start with the last. */
+ private const val CASCADE_MODULES = 8
+ 
+-private val CascadeDrop = 24.dp
+-private val CascadeDropStep = 8.dp
++// Larger than ColorOS' 24 dp and 8 dp, which read as a fade alone at 120 Hz.
++private val CascadeDrop = 36.dp
++private val CascadeDropStep = 12.dp
++
++/** Size a module starts at as it drops in. */
++private const val CascadeStartScale = 0.85f
+ 
+ /**
+  * The Control Centre unfolds as a cascade that follows the finger. [index] counts from 1 at the
+@@ -72,12 +77,16 @@ private val CascadeDropStep = 8.dp
+ fun Modifier.cosModuleReveal(index: Int): Modifier {
+     if (!rememberCosFeature(CosFeature.Shade)) return this
+     val transition = LocalQsHostTransition.current ?: return this
+-    val drop = with(LocalDensity.current) { (CascadeDrop + CascadeDropStep * (index - 1)).toPx() }
++    val motionScale = remember { cosMotionScale() }
++    val drop =
++        with(LocalDensity.current) {
++            (CascadeDrop + CascadeDropStep * (index - 1)).toPx() * motionScale
++        }
+     return graphicsLayer {
+         val p = cascadeProgress(transition.shownProgress(), index)
+         val eased = LinearOutSlowInEasing.transform(p)
+         translationY = -drop * (1f - eased)
+-        val scale = 0.9f + 0.1f * eased
++        val scale = CascadeStartScale + (1f - CascadeStartScale) * eased
+         scaleX = scale
+         scaleY = scale
+         alpha = cascadeAlpha(p)
+diff --git a/src/com/android/systemui/scene/ui/composable/transitions/CosShadeTransitions.kt b/src/com/android/systemui/scene/ui/composable/transitions/CosShadeTransitions.kt
+index 4879dbd..0ddfa3f 100644
+--- a/src/com/android/systemui/scene/ui/composable/transitions/CosShadeTransitions.kt
++++ b/src/com/android/systemui/scene/ui/composable/transitions/CosShadeTransitions.kt
+@@ -20,6 +20,22 @@ import com.android.systemui.penguin.LunarisSwitchEasing
+ import com.android.systemui.qs.ui.composable.QuickSettingsShade
+ import kotlin.math.PI
+ 
++/**
++ * How much slower and wider the COS shade's reveal runs, from debug.penguin.cos_motion_scale
++ * (1 = as shipped, 0.5 to 3). Read when the transitions are built, so a new value applies after
++ * SystemUI restarts.
++ */
++fun cosMotionScale(): Float =
++    android.os.SystemProperties.get("debug.penguin.cos_motion_scale", "1")
++        .toFloatOrNull()
++        ?.coerceIn(0.5f, 3f) ?: 1f
++
++/**
++ * Settle time of the COS shade's reveal once the finger lifts. ColorOS' 0.2 s finished before the
++ * cascade could be seen on a quick pull.
++ */
++fun cosShadeResponse(): Double = 0.32 * cosMotionScale()
++
+ fun cosSpring(response: Double, durationScale: Double): SpringSpec<Float> =
+     spring(
+         dampingRatio = 1f,
+diff --git a/src/com/android/systemui/scene/ui/composable/transitions/OverlayShadeSwitchTransition.kt b/src/com/android/systemui/scene/ui/composable/transitions/OverlayShadeSwitchTransition.kt
+index 9c294ae..328b6ae 100644
+--- a/src/com/android/systemui/scene/ui/composable/transitions/OverlayShadeSwitchTransition.kt
++++ b/src/com/android/systemui/scene/ui/composable/transitions/OverlayShadeSwitchTransition.kt
+@@ -51,7 +51,9 @@ fun TransitionBuilder.controlCentreReveal(panel: ElementKey) {
+  * How far a pull opens a shade fully. The default, the screen height, leaves most of a normal pull
+  * showing almost nothing of it.
+  */
+-val ShadeRevealDistance: Dp = 360.dp
++// How far the finger travels for a full reveal. 420 dp rather than 360 dp spreads the COS
++// cascade over more of the pull, so it is seen rather than over in the first half of a swipe.
++val ShadeRevealDistance: Dp = 420.dp
+ 
+ fun TransitionBuilder.oxygenPanelReveal(panel: ElementKey) {
+     // Shown early in the pull so the panel is under the finger, not popping in at the end.
+diff --git a/src/com/penguin/systemui/qs/PenguinShadeMotion.kt b/src/com/penguin/systemui/qs/PenguinShadeMotion.kt
+index a2bb6b0..e15afe9 100644
+--- a/src/com/penguin/systemui/qs/PenguinShadeMotion.kt
++++ b/src/com/penguin/systemui/qs/PenguinShadeMotion.kt
+@@ -21,6 +21,7 @@ import com.android.systemui.qs.ui.composable.QuickSettingsShade
+ import com.android.systemui.scene.shared.model.Overlays
+ import com.android.systemui.scene.ui.composable.transitions.cosNotificationsToQuickSettingsSwitch
+ import com.android.systemui.scene.ui.composable.transitions.cosPanelSwitchFade
++import com.android.systemui.scene.ui.composable.transitions.cosShadeResponse
+ import com.android.systemui.scene.ui.composable.transitions.cosSpring
+ import com.android.systemui.scene.ui.composable.transitions.notificationsToQuickSettingsShadeTransition
+ import com.android.systemui.scene.ui.composable.transitions.styledQuickSettingsToShadeTransition
+@@ -70,7 +71,7 @@ class PenguinShadeMotion @Inject constructor() : ShadeMotion {
+     // Quick Settings reveals and dismisses exactly like the notification shade.
+     override fun TransitionBuilder.toQuickSettingsShade(durationScale: Double) {
+         styledToQuickSettingsShadeTransition(durationScale = durationScale, cascade = cascade)
+-        if (cos) spec = cosSpring(0.2, durationScale)
++        if (cos) spec = cosSpring(cosShadeResponse(), durationScale)
+     }
+ 
+     override fun TransitionBuilder.fromQuickSettingsShade() {
+@@ -86,7 +87,7 @@ class PenguinShadeMotion @Inject constructor() : ShadeMotion {
+             enableSharedElements = enableSharedElements,
+             cascade = cos,
+         )
+-        if (cos) spec = cosSpring(0.2, durationScale)
++        if (cos) spec = cosSpring(cosShadeResponse(), durationScale)
+     }
+ 
+     override fun SceneTransitionsBuilder.overlaySwitchTransitions() {
+-- 
+2.43.0
+

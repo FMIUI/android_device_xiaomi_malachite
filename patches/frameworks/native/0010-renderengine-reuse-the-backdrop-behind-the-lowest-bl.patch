@@ -1,0 +1,294 @@
+From a03fd689f34a98acf7e28c13c89c52ec27c56bce Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Thu, 10 Dec 2026 11:21:20 +0530
+Subject: [PATCH 10/11] renderengine: reuse the backdrop behind the lowest blur
+ while it is unchanged
+
+With a blur on screen, every frame draws all the layers below the lowest
+blurring layer, snapshots them and blurs them again, even when nothing
+below has changed, such as an open or moving shade over a still home
+screen. On malachite's Mali-G615 MC2 that work and SystemUI's own
+drawing do not fit in the 8.3 ms frame at 120 Hz.
+
+Key what lies below the lowest blurring layer by the display settings
+and every layer's settings, with buffers identified by id and frame
+number. Once a key has stayed for two frames, keep a copy of what those
+layers drew. While the key holds, skip them, put the copy back in their
+place (or use it as the offscreen input) and blur the copy, so no
+snapshot of the output is needed. The background blur itself is kept
+too, for as long as its radius and rect stay the same.
+
+Buffers now carry their frame number so the key can tell frames of the
+same buffer apart. Screenshots neither use nor disturb the cache.
+debug.sf.blur_cache=0 turns it off.
+---
+ .../include/renderengine/LayerSettings.h      |   6 +-
+ libs/renderengine/skia/SkiaRenderEngine.cpp   | 134 +++++++++++++++++-
+ libs/renderengine/skia/SkiaRenderEngine.h     |  28 ++++
+ services/surfaceflinger/LayerFE.cpp           |   2 +
+ 4 files changed, 167 insertions(+), 3 deletions(-)
+
+diff --git a/libs/renderengine/include/renderengine/LayerSettings.h b/libs/renderengine/include/renderengine/LayerSettings.h
+index 6263dc8d3e..2c2a1cc0c0 100644
+--- a/libs/renderengine/include/renderengine/LayerSettings.h
++++ b/libs/renderengine/include/renderengine/LayerSettings.h
+@@ -66,6 +66,9 @@ struct Buffer {
+     // ignored.
+     std::shared_ptr<ExternalTexture> buffer = nullptr;
+ 
++    // Frame number of the buffer. Identifies its content, so a blur cache can tell frames apart.
++    uint64_t frameNumber = 0;
++
+     // Fence that will fire when the buffer is ready to be bound.
+     sp<Fence> fence = nullptr;
+ 
+@@ -208,7 +211,8 @@ struct LayerSettings {
+ // Keep in sync with custom comparison function in
+ // compositionengine/impl/ClientCompositionRequestCache.cpp
+ static inline bool operator==(const Buffer& lhs, const Buffer& rhs) {
+-    return lhs.buffer == rhs.buffer && lhs.fence == rhs.fence &&
++    return lhs.buffer == rhs.buffer && lhs.frameNumber == rhs.frameNumber &&
++            lhs.fence == rhs.fence &&
+             lhs.useTextureFiltering == rhs.useTextureFiltering &&
+             lhs.textureTransform == rhs.textureTransform &&
+             lhs.usePremultipliedAlpha == rhs.usePremultipliedAlpha &&
+diff --git a/libs/renderengine/skia/SkiaRenderEngine.cpp b/libs/renderengine/skia/SkiaRenderEngine.cpp
+index b9c740d986..1db709305e 100644
+--- a/libs/renderengine/skia/SkiaRenderEngine.cpp
++++ b/libs/renderengine/skia/SkiaRenderEngine.cpp
+@@ -51,6 +51,7 @@
+ #include <SkString.h>
+ #include <SkSurface.h>
+ #include <SkTileMode.h>
++#include <android-base/properties.h>
+ #include <android-base/stringprintf.h>
+ #include <android/ipcrenderbuffer/RenderBufferHelpers.h>
+ #include <common/FlagManager.h>
+@@ -1090,6 +1091,68 @@ void SkiaRenderEngine::drawLayersInternal(
+         }
+     }
+ 
++    // Reuse what lies behind the lowest blurring layer while it stays the same.
++    size_t backdropIndex = layers.size();
++    bool backdropHit = false;
++    bool backdropStore = false;
++    // Screenshots, such as region sampling's, neither use nor disturb the display's cache.
++    const bool screenshot = display.namePlusId.starts_with("ScreenCapture") ||
++            display.namePlusId.starts_with("RegionSampling");
++    if (!screenshot && mBlurFilter && !mInProtectedContext && !mCapture->isCaptureRunning() &&
++        android::base::GetBoolProperty("debug.sf.blur_cache", true)) {
++        for (size_t i = 0; i < layers.size(); i++) {
++            if (layerSamplesBehind(layers[i], ctModifiesAlpha)) {
++                backdropIndex = i;
++                break;
++            }
++        }
++    }
++    bool backdropCacheable = backdropIndex > 0 && backdropIndex < layers.size() &&
++            (blurCompositionLayer == nullptr || blurCompositionLayer == &layers[backdropIndex]);
++    BackdropKey backdropKey;
++    if (backdropCacheable) {
++        SFTRACE_NAME("BackdropKey");
++        backdropKey.display = display;
++        backdropKey.layers.reserve(backdropIndex);
++        backdropKey.buffers.reserve(backdropIndex);
++        for (size_t i = 0; i < backdropIndex; i++) {
++            LayerSettings settings = layers[i];
++            if (settings.postProcessEffect) {
++                backdropCacheable = false;
++                break;
++            }
++            const uint64_t id =
++                    settings.source.buffer.buffer ? settings.source.buffer.buffer->getId() : 0;
++            backdropKey.buffers.emplace_back(id, settings.source.buffer.frameNumber);
++            settings.source.buffer.buffer = nullptr;
++            settings.source.buffer.fence = nullptr;
++            backdropKey.layers.push_back(std::move(settings));
++        }
++    }
++    if (backdropCacheable) {
++        backdropHit = mBackdropValid && mBackdropInput && mBackdropInputImage &&
++                mBackdropInput->imageInfo() == activeSurface->imageInfo() &&
++                mBackdropInput->recordingContext() == activeSurface->recordingContext() &&
++                mBackdropKey == backdropKey;
++        if (!backdropHit) {
++            mBackdropValid = false;
++            mBackdropBlurImage = nullptr;
++            backdropStore = mLastBackdropKeyValid && mLastBackdropKey == backdropKey;
++            if (backdropStore) {
++                mBackdropKey = backdropKey;
++            }
++        }
++        mLastBackdropKey = std::move(backdropKey);
++        mLastBackdropKeyValid = true;
++    } else {
++        backdropIndex = layers.size();
++        if (!screenshot) {
++            mLastBackdropKeyValid = false;
++            mBackdropValid = false;
++            mBackdropBlurImage = nullptr;
++        }
++    }
++
+     AutoSaveRestore surfaceAutoSaveRestore(canvas);
+ 
+     if (mRenderDocCaptureNextFrame) {
+@@ -1106,7 +1169,13 @@ void SkiaRenderEngine::drawLayersInternal(
+ 
+     nsecs_t currentTime = systemTime(CLOCK_MONOTONIC);
+ 
++    size_t layerIndex = 0;
+     for (const auto& layer : layers) {
++        const size_t index = layerIndex++;
++        if (backdropHit && index < backdropIndex) {
++            // Unchanged since it was stored; the stored copy is drawn in its place below.
++            continue;
++        }
+         SFTRACE_FORMAT("DrawLayer: %s", layer.name.c_str());
+ 
+         if (kPrintLayerSettings) {
+@@ -1114,11 +1183,41 @@ void SkiaRenderEngine::drawLayersInternal(
+         }
+ 
+         sk_sp<SkImage> blurInput;
++        if (index == backdropIndex && backdropHit) {
++            SFTRACE_NAME("BackdropReuse");
++            blurInput = mBackdropInputImage;
++            if (blurCompositionLayer == nullptr) {
++                // Drawing straight to the output: put back what the layers below drew.
++                SkAutoCanvasRestore restore(canvas, true);
++                canvas->resetMatrix();
++                SkPaint paint;
++                paint.setBlendMode(SkBlendMode::kSrc);
++                canvas->drawImage(mBackdropInputImage, 0, 0, SkSamplingOptions(), &paint);
++            }
++        } else if (index == backdropIndex && backdropStore) {
++            SFTRACE_NAME("BackdropStore");
++            if (!mBackdropInput || mBackdropInput->imageInfo() != activeSurface->imageInfo() ||
++                mBackdropInput->recordingContext() != activeSurface->recordingContext()) {
++                mBackdropInput = activeSurface->makeSurface(activeSurface->imageInfo());
++            }
++            if (mBackdropInput) {
++                SkCanvas* copyCanvas = mBackdropInput->getCanvas();
++                copyCanvas->restoreToCount(1);
++                SkPaint paint;
++                paint.setBlendMode(SkBlendMode::kSrc);
++                copyCanvas->drawImage(activeSurface->makeTemporaryImage(), 0, 0,
++                                      SkSamplingOptions(), &paint);
++                mBackdropInputImage = mBackdropInput->makeImageSnapshot();
++                mBackdropValid = mBackdropInputImage != nullptr;
++            }
++        }
+         if (blurCompositionLayer == &layer) {
+             LOG_THREAD_STATE_AND_CRASH_IF(activeSurface == dstSurface);
+             LOG_THREAD_STATE_AND_CRASH_IF(canvas == dstCanvas);
+ 
+-            blurInput = activeSurface->makeTemporaryImage();
++            if (!blurInput) {
++                blurInput = activeSurface->makeTemporaryImage();
++            }
+ 
+             // blit the offscreen framebuffer into the destination AHB. This ensures that
+             // even if the blurred image does not cover the screen (for example, during
+@@ -1292,7 +1391,38 @@ void SkiaRenderEngine::drawLayersInternal(
+ 
+                 if (layer.backgroundBlurRadius > 0) {
+                     SFTRACE_NAME("BackgroundBlur");
+-                    temporaryBlurredImage = generateBlurredImage(layer.backgroundBlurRadius, blurRect);
++                    const bool backdropBlur = index == backdropIndex && mBackdropValid &&
++                            (backdropHit || backdropStore);
++                    if (backdropBlur && mBackdropBlurImage &&
++                        mBackdropBlurRadius == layer.backgroundBlurRadius &&
++                        mBackdropBlurPlain == plainShade && mBackdropBlurRect == blurRect) {
++                        temporaryBlurredImage = mBackdropBlurImage;
++                    } else {
++                        temporaryBlurredImage =
++                                generateBlurredImage(layer.backgroundBlurRadius, blurRect);
++                        mBackdropBlurImage = nullptr;
++                        if (backdropBlur && temporaryBlurredImage) {
++                            // Keep a copy: the filter writes its surfaces again for the next blur.
++                            const SkImageInfo info = temporaryBlurredImage->imageInfo();
++                            if (!mBackdropBlur || mBackdropBlur->imageInfo() != info ||
++                                mBackdropBlur->recordingContext() !=
++                                        activeSurface->recordingContext()) {
++                                mBackdropBlur = activeSurface->makeSurface(info);
++                            }
++                            if (mBackdropBlur) {
++                                SkCanvas* copyCanvas = mBackdropBlur->getCanvas();
++                                copyCanvas->restoreToCount(1);
++                                SkPaint paint;
++                                paint.setBlendMode(SkBlendMode::kSrc);
++                                copyCanvas->drawImage(temporaryBlurredImage, 0, 0,
++                                                      SkSamplingOptions(), &paint);
++                                mBackdropBlurImage = mBackdropBlur->makeImageSnapshot();
++                                mBackdropBlurRadius = layer.backgroundBlurRadius;
++                                mBackdropBlurPlain = plainShade;
++                                mBackdropBlurRect = blurRect;
++                            }
++                        }
++                    }
+ 
+                     // Only the shade's backdrop is Liquid Glass; any other window blur, such as
+                     // home's wallpaper blur while an app closes, stays a plain blur.
+diff --git a/libs/renderengine/skia/SkiaRenderEngine.h b/libs/renderengine/skia/SkiaRenderEngine.h
+index 1d9b7e84f2..23c592fc94 100644
+--- a/libs/renderengine/skia/SkiaRenderEngine.h
++++ b/libs/renderengine/skia/SkiaRenderEngine.h
+@@ -282,6 +282,34 @@ private:
+     // Copy of the destination used as the input of an upper blur layer that cross-fades with it.
+     sk_sp<SkSurface> mBlurInputCopySurface;
+ 
++    // What lies behind the lowest blurring layer, kept while it stays the same so it is neither
++    // drawn nor blurred again: an open shade over an unchanged home screen. The key is the
++    // display and every layer below, with each buffer identified by its id and frame number.
++    // debug.sf.blur_cache=0 turns the cache off.
++    struct BackdropKey {
++        DisplaySettings display;
++        std::vector<LayerSettings> layers; // buffers and fences cleared, see buffers
++        std::vector<std::pair<uint64_t, uint64_t>> buffers; // buffer id, frame number
++        bool operator==(const BackdropKey& other) const {
++            return buffers == other.buffers && display == other.display &&
++                    layers == other.layers;
++        }
++    };
++    // The previous frame's key, so content is stored only once it has stayed for two frames.
++    BackdropKey mLastBackdropKey;
++    bool mLastBackdropKeyValid = false;
++    BackdropKey mBackdropKey;
++    bool mBackdropValid = false;
++    sk_sp<SkSurface> mBackdropInput;
++    sk_sp<SkImage> mBackdropInputImage;
++    // The lowest blurring layer's background blur of mBackdropInput, for one radius and rect.
++    sk_sp<SkSurface> mBackdropBlur;
++    sk_sp<SkImage> mBackdropBlurImage;
++    uint32_t mBackdropBlurRadius = 0;
++    // Whether that blur was made for the shade with its Liquid Glass off, which blurs plainly.
++    bool mBackdropBlurPlain = false;
++    SkRect mBackdropBlurRect = SkRect::MakeEmpty();
++
+     // Object to capture commands send to Skia.
+     std::unique_ptr<SkiaCapture> mCapture;
+ 
+diff --git a/services/surfaceflinger/LayerFE.cpp b/services/surfaceflinger/LayerFE.cpp
+index 2b005004c6..956dacc3c6 100644
+--- a/services/surfaceflinger/LayerFE.cpp
++++ b/services/surfaceflinger/LayerFE.cpp
+@@ -222,6 +222,7 @@ std::optional<compositionengine::LayerFE::LayerSettings> LayerFE::prepareClientC
+ void LayerFE::prepareClearClientComposition(LayerFE::LayerSettings& layerSettings,
+                                             bool blackout) const {
+     layerSettings.source.buffer.buffer = nullptr;
++    layerSettings.source.buffer.frameNumber = 0;
+     layerSettings.source.solidColor = half3(0.0f, 0.0f, 0.0f);
+     layerSettings.disableBlending = true;
+     layerSettings.bufferId = 0;
+@@ -266,6 +267,7 @@ void LayerFE::prepareBufferStateClientComposition(
+     }
+ 
+     layerSettings.source.buffer.buffer = mSnapshot->externalTexture;
++    layerSettings.source.buffer.frameNumber = mSnapshot->frameNumber;
+     layerSettings.source.buffer.isOpaque = mSnapshot->contentOpaque;
+     layerSettings.source.buffer.fence = mSnapshot->acquireFence;
+     layerSettings.source.buffer.usePremultipliedAlpha = mSnapshot->premultipliedAlpha;
+-- 
+2.43.0
+

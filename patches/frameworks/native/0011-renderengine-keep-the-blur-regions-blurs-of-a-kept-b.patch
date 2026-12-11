@@ -1,0 +1,115 @@
+From edf446d4321df3acddbc08419c2c7498e61b6f40 Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Thu, 10 Dec 2026 12:27:01 +0530
+Subject: [PATCH 11/11] renderengine: keep the blur regions' blurs of a kept
+ backdrop
+
+Over a kept backdrop, the lowest blurring layer's blur regions are
+still blurred again on every frame, once per radius over the rect their
+regions cover. That rect moves with the regions, so in malachite's
+split shade, with about twenty glass cards and tiles over the backdrop,
+SurfaceFlinger's frame still costs 6.6 ms of GPU time against 4.5 ms
+without them.
+
+While the backdrop is kept, blur all of it once per region radius and
+keep the result, up to four radii, so regions that move or change keep
+using it. The cache is dropped with the backdrop.
+---
+ libs/renderengine/skia/SkiaRenderEngine.cpp | 45 +++++++++++++++++++++
+ libs/renderengine/skia/SkiaRenderEngine.h   | 10 +++++
+ 2 files changed, 55 insertions(+)
+
+diff --git a/libs/renderengine/skia/SkiaRenderEngine.cpp b/libs/renderengine/skia/SkiaRenderEngine.cpp
+index 1db709305e..fec6c48604 100644
+--- a/libs/renderengine/skia/SkiaRenderEngine.cpp
++++ b/libs/renderengine/skia/SkiaRenderEngine.cpp
+@@ -1137,6 +1137,7 @@ void SkiaRenderEngine::drawLayersInternal(
+         if (!backdropHit) {
+             mBackdropValid = false;
+             mBackdropBlurImage = nullptr;
++            mBackdropRegionBlurs.clear();
+             backdropStore = mLastBackdropKeyValid && mLastBackdropKey == backdropKey;
+             if (backdropStore) {
+                 mBackdropKey = backdropKey;
+@@ -1150,6 +1151,7 @@ void SkiaRenderEngine::drawLayersInternal(
+             mLastBackdropKeyValid = false;
+             mBackdropValid = false;
+             mBackdropBlurImage = nullptr;
++            mBackdropRegionBlurs.clear();
+         }
+     }
+ 
+@@ -1492,6 +1494,49 @@ void SkiaRenderEngine::drawLayersInternal(
+                         if (!regionsBlurRect.intersect(regionsRect)) {
+                             continue;
+                         }
++                        if (index == backdropIndex && mBackdropValid &&
++                            (backdropHit || backdropStore)) {
++                            // The input is the kept backdrop: blur all of it once per radius and
++                            // keep that, whatever the regions do afterwards.
++                            sk_sp<SkImage> kept;
++                            for (const auto& entry : mBackdropRegionBlurs) {
++                                if (entry.radius == radius && entry.plain == plainShade &&
++                                    entry.rect == blurRect) {
++                                    kept = entry.image;
++                                    break;
++                                }
++                            }
++                            if (!kept) {
++                                SFTRACE_NAME("BlurRegionStore");
++                                sk_sp<SkImage> blurred = generateBlurredImage(radius, blurRect);
++                                if (blurred) {
++                                    sk_sp<SkSurface> surface =
++                                            activeSurface->makeSurface(blurred->imageInfo());
++                                    if (surface) {
++                                        SkPaint copyPaint;
++                                        copyPaint.setBlendMode(SkBlendMode::kSrc);
++                                        surface->getCanvas()->drawImage(blurred, 0, 0,
++                                                                        SkSamplingOptions(),
++                                                                        &copyPaint);
++                                        kept = surface->makeImageSnapshot();
++                                        if (mBackdropRegionBlurs.size() >= 4) {
++                                            mBackdropRegionBlurs.erase(
++                                                    mBackdropRegionBlurs.begin());
++                                        }
++                                        mBackdropRegionBlurs.push_back(
++                                                {radius, plainShade, blurRect, surface, kept});
++                                    } else {
++                                        kept = blurred;
++                                    }
++                                }
++                            }
++                            if (kept) {
++                                for (const BlurRegion& region : regions) {
++                                    drawRegion(kept, blurRect, region);
++                                }
++                                continue;
++                            }
++                        }
+                         {
+                             SFTRACE_NAME("BlurRegion");
+                             temporaryBlurredImage =
+diff --git a/libs/renderengine/skia/SkiaRenderEngine.h b/libs/renderengine/skia/SkiaRenderEngine.h
+index 23c592fc94..29dc4336e6 100644
+--- a/libs/renderengine/skia/SkiaRenderEngine.h
++++ b/libs/renderengine/skia/SkiaRenderEngine.h
+@@ -309,6 +309,16 @@ private:
+     // Whether that blur was made for the shade with its Liquid Glass off, which blurs plainly.
+     bool mBackdropBlurPlain = false;
+     SkRect mBackdropBlurRect = SkRect::MakeEmpty();
++    // Its blur regions' blurs of mBackdropInput, one per radius, over the whole blur rect so
++    // regions that move, such as glass tiles during a shade pull, still find theirs.
++    struct BackdropRegionBlur {
++        uint32_t radius;
++        bool plain; // made with the shade's Liquid Glass off
++        SkRect rect;
++        sk_sp<SkSurface> surface;
++        sk_sp<SkImage> image;
++    };
++    std::vector<BackdropRegionBlur> mBackdropRegionBlurs;
+ 
+     // Object to capture commands send to Skia.
+     std::unique_ptr<SkiaCapture> mCapture;
+-- 
+2.43.0
+

@@ -1,0 +1,3 @@
+# NTFS USB drives, as LineageOS' device/lineage/sepolicy allows: mount.ntfs (ntfs-3g) runs in
+# vold and drops to the owner's uid and gid once the FUSE mount is up.
+allow vold self:capability { setgid setuid };

@@ -1,0 +1,2 @@
+# fsck.ntfs (ntfsfix) opens the drive exclusively to check it, as on LineageOS.
+allow fsck_untrusted self:capability sys_admin;

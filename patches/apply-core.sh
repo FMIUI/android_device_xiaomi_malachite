@@ -72,4 +72,26 @@ R=device/xiaomi/malachite/patches/recovery-minui
 if [ -f vendor/aospa/target/product/aospa-target.mk ] && { ! cmp -s $R/graphics_drm.cpp $M/graphics_drm.cpp || ! cmp -s $R/graphics_drm.h $M/graphics_drm.h; }; then
   cp device/xiaomi/malachite/patches/recovery-minui/graphics_drm.cpp device/xiaomi/malachite/patches/recovery-minui/graphics_drm.h $M/
 fi
+# Patches for projects the ROM syncs from its own repos: frameworks (MediaTek GPU and FPSGO
+# hooks, blur reuse, Dolby Vision), PenguinSystemUI (visible COS cascade) and vold (LineageOS'
+# NTFS support). patches/<project path>/ holds git format-patch files, applied in order; a patch
+# whose subject is already in the project's history is skipped, so this is safe on every build.
+# repo sync drops them with the rest of a project's local commits, and the next build puts them
+# back. A patch that no longer applies stops the build (see BoardConfig.mk).
+if [ -f vendor/aospa/target/product/aospa-target.mk ]; then
+  for T in frameworks/native frameworks/base packages/apps/PenguinSystemUI system/vold; do
+    [ -e "$T/.git" ] || continue
+    for F in "$D/$T"/*.patch; do
+      [ -f "$F" ] || continue
+      S=$(sed -n 's/^Subject: \(\[PATCH[^]]*\] \)\{0,1\}//p' "$F" | head -1)
+      git -C "$T" log --format=%s -500 | grep -qF -- "$S" && continue
+      if ! git -C "$T" -c user.name=malachite -c user.email=malachite@localhost \
+          am -q "$PWD/$F" >/dev/null 2>&1; then
+        git -C "$T" am --abort >/dev/null 2>&1
+        echo "malachite-patch-failed: $F does not apply to $T"
+        exit 0
+      fi
+    done
+  done
+fi
 exit 0

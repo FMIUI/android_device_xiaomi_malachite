@@ -73,13 +73,13 @@ if [ -f vendor/aospa/target/product/aospa-target.mk ] && { ! cmp -s $R/graphics_
   cp device/xiaomi/malachite/patches/recovery-minui/graphics_drm.cpp device/xiaomi/malachite/patches/recovery-minui/graphics_drm.h $M/
 fi
 # Patches for projects the ROM syncs from its own repos: frameworks (MediaTek GPU and FPSGO
-# hooks, blur reuse, Dolby Vision), PenguinSystemUI (visible COS cascade) and vold (LineageOS'
-# NTFS support). patches/<project path>/ holds git format-patch files, applied in order; a patch
+# hooks, blur reuse, Dolby Vision, TypeFx), PenguinSystemUI (visible COS cascade), and vold and
+# sepolicy (LineageOS' NTFS support). patches/<project path>/ holds git format-patch files, applied in order; a patch
 # whose subject is already in the project's history is skipped, so this is safe on every build.
 # repo sync drops them with the rest of a project's local commits, and the next build puts them
 # back. A patch that no longer applies stops the build (see BoardConfig.mk).
 if [ -f vendor/aospa/target/product/aospa-target.mk ]; then
-  for T in frameworks/native frameworks/base packages/apps/PenguinSystemUI system/vold; do
+  for T in frameworks/native frameworks/base packages/apps/PenguinSystemUI system/vold system/sepolicy; do
     [ -e "$T/.git" ] || continue
     for F in "$D/$T"/*.patch; do
       [ -f "$F" ] || continue

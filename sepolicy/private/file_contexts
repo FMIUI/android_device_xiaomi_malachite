@@ -1,6 +1,2 @@
 # Source ID, see source_id.te.
 /(system_ext|system/system_ext)/etc/source(/.*)?    u:object_r:malachite_source_file:s0
-
-# NTFS USB drives (LineageOS' device/lineage/sepolicy, not used on AOSPA): vold checks them with
-# fsck.ntfs in fsck_untrusted and mounts them with mount.ntfs (ntfs-3g, FUSE) itself.
-/system/bin/fsck\.ntfs                  u:object_r:fsck_exec:s0

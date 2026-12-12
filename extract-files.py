@@ -236,7 +236,8 @@ blob_fixups: blob_fixups_user_type = {
         .add_needed('libcodec2_hidl_shim.so'),
 
     ('vendor/lib64/c2.dolby.hevc.dec.so', 'vendor/lib64/c2.dolby.hevc.sec.dec.so'): blob_fixup()
-        .add_needed('libcodec2_shim.so'),
+        .add_needed('libcodec2_shim.so')
+        .call(blob_fixup_graphic_buffer_size),
 
     'vendor/lib64/libcodec2_fsr.so': blob_fixup()
         .call(blob_fixup_graphic_buffer_size)

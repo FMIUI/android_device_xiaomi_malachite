@@ -601,3 +601,7 @@ PRODUCT_PACKAGES += \
 
 # OTA: point the updater at FMIUI/FMIUI-shinkai-ota
 PRODUCT_PACKAGES += UpdaterOverlayMalachite
+
+# TypeFx: typing animations and deletion particles in every text field
+PRODUCT_PACKAGES += \
+    TypeFx

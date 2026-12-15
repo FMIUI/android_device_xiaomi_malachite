@@ -1,0 +1,15 @@
+// TypeFx settings screen (Jeyemz, MIT License, see LICENSE), adapted for PenguinOS: it writes
+// Settings.Global typefx_config, which the framework's com.android.internal.widget.typefx reads
+// in every app (patches/frameworks/base).
+android_app {
+    name: "TypeFx",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    certificate: "platform",
+    platform_apis: true,
+    system_ext_specific: true,
+    optimize: {
+        enabled: false,
+    },
+}

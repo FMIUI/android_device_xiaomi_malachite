@@ -110,7 +110,6 @@ index 528674ac..3f758083 100644
 @@ -8640,6 +8640,14 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
      }
  
-     @UnsupportedAppUsage
 +    /**
 +     * The text's vertical offset inside the view, for TypeFx.
 +     * @hide
@@ -119,6 +118,7 @@ index 528674ac..3f758083 100644
 +        return getVerticalOffset(false);
 +    }
 +
+     @UnsupportedAppUsage
      int getVerticalOffset(boolean forceNormal) {
          int voffset = 0;
          final int gravity = mGravity & Gravity.VERTICAL_GRAVITY_MASK;

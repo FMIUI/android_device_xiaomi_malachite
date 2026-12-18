@@ -42,4 +42,29 @@
             <predefined-effect name="tick" />
         </vibration-effect>
     </constant>
+    <!-- BIOMETRIC_CONFIRM: stock plays 210_FingerprintUnlock_RTP.bin, one strong
+         ~15 ms pulse; heavy_click is the closest RAM waveform. -->
+    <constant id="10004">
+        <vibration-effect>
+            <predefined-effect name="heavy_click" />
+        </vibration-effect>
+    </constant>
+    <!-- BIOMETRIC_REJECT: stock plays 76_UnlockFailed_RTP.bin, five full-strength
+         bursts starting at 4, 78, 126, 200 and 258 ms. Same starts here; each burst is
+         12 ms instead of 8 because a constant drive needs ~2 LRA cycles to be felt. -->
+    <constant id="10005">
+        <vibration-effect>
+            <waveform-effect>
+                <waveform-entry durationMs="12" amplitude="255" />
+                <waveform-entry durationMs="62" amplitude="0" />
+                <waveform-entry durationMs="12" amplitude="255" />
+                <waveform-entry durationMs="36" amplitude="0" />
+                <waveform-entry durationMs="12" amplitude="255" />
+                <waveform-entry durationMs="62" amplitude="0" />
+                <waveform-entry durationMs="12" amplitude="255" />
+                <waveform-entry durationMs="46" amplitude="0" />
+                <waveform-entry durationMs="12" amplitude="255" />
+            </waveform-effect>
+        </vibration-effect>
+    </constant>
 </haptic-feedback-constants>

@@ -1,2 +1,5 @@
 # Read by SurfaceFlinger (frameworks/native fork) to report Dolby Vision.
 ro.surface_flinger.has_dolby_vision u:object_r:surfaceflinger_prop:s0 exact bool
+
+# Low light fingerprint unlock switch, see fingerprint.te.
+persist.sys.malachite.fp_lowlight u:object_r:malachite_fp_lowlight_prop:s0 exact bool

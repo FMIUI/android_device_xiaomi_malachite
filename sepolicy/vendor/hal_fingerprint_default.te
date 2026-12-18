@@ -32,3 +32,6 @@ add_service(hal_fingerprint_default, vendor_hal_fingerprint_service_xiaomi)
 # libsensorndkbridge) and the screen brightness from brightness_clone (sysfs_leds).
 allow hal_fingerprint_default fwk_sensor_service:service_manager find;
 allow hal_fingerprint_default sysfs_leds:file r_file_perms;
+
+# The low light unlock switch from Settings; low light unlock stays off when unset.
+get_prop(hal_fingerprint_default, malachite_fp_lowlight_prop)

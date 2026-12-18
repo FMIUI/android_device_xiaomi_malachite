@@ -12,3 +12,7 @@ allow vendor_init proc_percpu_pagelist_high_fraction:file w_file_perms;
 
 # The touch HAL's rc hands the Goodix report rate node to system.
 allow vendor_init vendor_sysfs_touch_report_rate:file { getattr setattr };
+
+# odm display.rc creates DisplayFeature's directories on persist and /data/vendor
+allow vendor_init vendor_persist_display_file:dir create_dir_perms;
+allow vendor_init vendor_display_vendor_data_file:dir create_dir_perms;

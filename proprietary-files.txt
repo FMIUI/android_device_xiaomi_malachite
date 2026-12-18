@@ -227,7 +227,8 @@ vendor/etc/audio_param_cust/audio_param_global/VolumeGainMap_AudioParam.xml:vend
 vendor/etc/audio_param/VolumeGainMap_ParamUnitDesc.xml
 vendor/etc/audio_param_cust/audio_param_global/Volume_AudioParam.xml:vendor/etc/audio_param/Volume_AudioParam.xml
 vendor/etc/audio_param/Volume_ParamUnitDesc.xml
-vendor/etc/smartpa_param/AW_DSP.bin
+# Awinic smart PA tuning from OS3.0.306.0.WOOMIXM: same Music profile, new Voice and Voip call profiles
+vendor/etc/smartpa_param/AW_DSP.bin|b8bd7e9c16b7a3ab5e61cf79b350b3a80ff4239e
 vendor/etc/smartpa_param/preset_default.bin
 vendor/etc/smartpa_param/preset_music.bin
 vendor/etc/smartpa_param/preset_ringtone.bin

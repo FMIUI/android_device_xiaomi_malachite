@@ -576,6 +576,11 @@
     </integer-array>
     <integer name="config_defaultRefreshRateInZone">120</integer>
 
+    <!-- The panels' 30 Hz mode is for AOD only, as on stock (ro.vendor.display.
+         aod_monitor_default_fps=30): 30 Hz while dozing, 60 Hz or more otherwise.
+         Needs the panel modules built with ENABLE_30HZ. -->
+    <integer name="config_dozeRefreshRate">30</integer>
+
     <!-- The type of the light sensor to be used by the display framework for things like
          auto-brightness. If unset, then it just gets the default sensor of type TYPE_LIGHT. -->
     <string name="config_displayLightSensorType">android.sensor.light</string>

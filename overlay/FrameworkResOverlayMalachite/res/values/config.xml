@@ -36,6 +36,11 @@
          Reels) turn upside down even with auto-rotate off. -->
     <bool name="config_allowAllRotations">false</bool>
 
+    <!-- The default intensity level for haptic feedback (touch). HIGH, which matches
+         stock HyperOS's default haptics level on the phone (HyperOS uses its own slider;
+         its framework-res value, 2, is not what it plays). -->
+    <integer name="config_defaultHapticFeedbackIntensity">3</integer>
+
     <!-- The default intensity level for notification vibrations. See
          Settings.System.NOTIFICATION_VIBRATION_INTENSITY more details on the constant values and
          meanings. -->

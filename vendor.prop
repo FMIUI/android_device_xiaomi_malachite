@@ -176,6 +176,10 @@ ro.netflix.bsp_rev=MT6878-38373-1
 # Fingerprint
 persist.vendor.fingerprint.type=udfps_optical
 persist.vendor.fingerprint.sensor_location=610|2438|105
+# Low light unlock, stock's values (vendor build.prop); used by udfps/UdfpsHandler.cpp.
+persist.vendor.sys.fp.expolevel=0x88
+ro.hardware.fp.fod.lowlight.brightness.threshold=411
+ro.hardware.fp.fod.lowlight.lux.threshold=3
 ro.vendor.sensors.xiaomi.udfps=true
 
 # FUSE

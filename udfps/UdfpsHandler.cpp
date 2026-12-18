@@ -7,12 +7,18 @@
 #define LOG_TAG "UdfpsHandler.malachite"
 
 #include <aidl/android/hardware/biometrics/fingerprint/BnFingerprint.h>
+#include <android-base/file.h>
 #include <android-base/logging.h>
+#include <android-base/parseint.h>
 #include <android-base/properties.h>
+#include <android-base/strings.h>
 #include <android-base/unique_fd.h>
+#include <android/looper.h>
+#include <android/sensor.h>
 
 #include <poll.h>
 #include <sys/ioctl.h>
+#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <mutex>
@@ -45,6 +51,17 @@
 #define DISP_FEATURE_PATH "/dev/mi_display/disp_feature"
 
 #define FOD_PRESS_STATUS_PATH "/sys/class/touch/touch_dev/fod_press_status"
+
+#define BRIGHTNESS_CLONE_PATH \
+    "/sys/devices/virtual/mi_display/disp_feature/disp-DSI-0/brightness_clone"
+
+// Low light unlock, as stock's fingerprint HAL (libmifpext FodEngineCore::
+// shouldLowBrightnessUnlock): the spot is lit at 110 nits when the ambient light is at
+// most the lux threshold and, with the screen on, brightness_clone is at most the
+// brightness threshold. persist.vendor.sys.fp.expolevel 0x88 marks the sensor as able to
+// capture at low brightness (MIUI's GXZW_LOWLIGHT_SENSOR).
+#define LOWLIGHT_EXPOLEVEL 0x88
+#define LIGHT_SENSOR_RATE_US 200000
 
 using ::aidl::android::hardware::biometrics::fingerprint::AcquiredInfo;
 
@@ -100,6 +117,19 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         std::string fpVendor = android::base::GetProperty("persist.vendor.sys.fp.vendor", "none");
         LOG(DEBUG) << __func__ << "fingerprint vendor is: " << fpVendor;
         isFpcFod = fpVendor == "fpc_fod";
+
+        lowLightSupported_ =
+                android::base::GetIntProperty("persist.vendor.sys.fp.expolevel", 0) ==
+                LOWLIGHT_EXPOLEVEL;
+        lowLightLux_ = android::base::GetIntProperty(
+                "ro.hardware.fp.fod.lowlight.lux.threshold", -1);
+        lowLightBrightness_ = android::base::GetIntProperty(
+                "ro.hardware.fp.fod.lowlight.brightness.threshold", -1);
+        if (lowLightSupported_ && lowLightLux_ >= 0 && lowLightBrightness_ >= 0) {
+            // The sensor service runs in system_server, which starts after this HAL:
+            // connecting blocks until it is up, so do it on its own thread.
+            std::thread([this]() { lightSensorLoop(); }).detach();
+        }
 
         // Thread to notify fingeprint hwmodule about fod presses
         std::thread([this]() {
@@ -258,7 +288,9 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         {
             std::lock_guard<std::mutex> lock(fodLock_);
             operationActive_ = true;
+            lowLightFailed_ = false;
         }
+        setLightSensor(true);
         // goodix sends "waiting for finger" (21) only after a finished match, not after
         // a cancelled one, so an app prompt after a PIN or face unlock never armed FOD.
         if (!isFpcFod) {
@@ -270,6 +302,19 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         LOG(DEBUG) << __func__;
         std::lock_guard<std::mutex> lock(fodLock_);
         operationActive_ = true;
+        // Enrollment always uses the full brightness spot.
+        lowLightFailed_ = true;
+    }
+
+    void onAuthenticationFailed() {
+        LOG(DEBUG) << __func__;
+        std::lock_guard<std::mutex> lock(fodLock_);
+        // As stock: after a failed match at low brightness, the next presses of this
+        // operation use the full brightness spot.
+        if (lowLightUsed_) {
+            LOG(INFO) << "Low light match failed, using full brightness";
+        }
+        lowLightFailed_ = true;
     }
 
     void cancel() {
@@ -279,6 +324,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             operationActive_ = false;
         }
         setFodStatus(FOD_STATUS_OFF);
+        setLightSensor(false);
     }
 
     void onOperationFinished() {
@@ -296,6 +342,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             touchPressed_ = false;
             operationActive_ = false;
         }
+        setLightSensor(false);
         if (wasDown) {
             // This runs on the HAL's callback thread, extCmd() must not be called from it.
             std::thread([this]() { notifyReleased("operation finished"); }).detach();
@@ -355,6 +402,22 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
     // An authentication or enrollment is running: from its start until it finishes or
     // is cancelled. SystemUI's finger events only count while one is.
     bool operationActive_ = false;
+
+    // Low light unlock (see LOWLIGHT_EXPOLEVEL).
+    bool lowLightSupported_ = false;
+    int lowLightLux_ = -1;
+    int lowLightBrightness_ = -1;
+    // A match of this operation failed, or it is an enrollment: use full brightness.
+    bool lowLightFailed_ = false;
+    // The spot that is lit now is the low brightness one.
+    bool lowLightUsed_ = false;
+    // The last ambient light reading, negative until the first one arrives.
+    std::atomic<float> lux_{-1.0f};
+    std::mutex sensorLock_;
+    ASensorEventQueue* sensorQueue_ = nullptr;
+    const ASensor* lightSensor_ = nullptr;
+    bool sensorWanted_ = false;
+    bool sensorEnabled_ = false;
 
     void onPress(bool fromTouch) {
         {
@@ -430,13 +493,107 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         mDevice->extCmd(mDevice, COMMAND_FOD_PRESS_STATUS, PARAM_FOD_RELEASED);
     }
 
+    // Called with fodLock_ held.
+    bool isLowLightLocked() {
+        if (!lowLightSupported_ || lowLightFailed_) {
+            return false;
+        }
+        float lux = lux_.load();
+        if (lux < 0 || lux > lowLightLux_) {
+            return false;
+        }
+        // In AOD and with the screen off stock checks the ambient light only.
+        if (displayOff_) {
+            return true;
+        }
+        std::string content;
+        int brightness;
+        if (!android::base::ReadFileToString(BRIGHTNESS_CLONE_PATH, &content) ||
+            !android::base::ParseInt(android::base::Trim(content), &brightness)) {
+            return false;
+        }
+        return brightness <= lowLightBrightness_;
+    }
+
     void setLocalHbm(bool on) {
         disp_local_hbm_req req;
         req.base.flag = 0;
         req.base.disp_id = MI_DISP_PRIMARY;
-        req.local_hbm_value =
-                on ? LHBM_TARGET_BRIGHTNESS_WHITE_1000NIT : LHBM_TARGET_BRIGHTNESS_OFF_FINGER_UP;
+        if (on) {
+            lowLightUsed_ = isLowLightLocked();
+            req.local_hbm_value = lowLightUsed_ ? LHBM_TARGET_BRIGHTNESS_WHITE_110NIT
+                                                : LHBM_TARGET_BRIGHTNESS_WHITE_1000NIT;
+        } else {
+            lowLightUsed_ = false;
+            req.local_hbm_value = LHBM_TARGET_BRIGHTNESS_OFF_FINGER_UP;
+        }
         ioctl(disp_fd_.get(), MI_DISP_IOCTL_SET_LOCAL_HBM, &req);
+    }
+
+    // The light sensor runs only while an authentication runs, so the last reading is
+    // current when the finger lands.
+    void setLightSensor(bool on) {
+        std::lock_guard<std::mutex> lock(sensorLock_);
+        sensorWanted_ = on;
+        applyLightSensorLocked();
+    }
+
+    void applyLightSensorLocked() {
+        if (sensorQueue_ == nullptr || sensorWanted_ == sensorEnabled_) {
+            return;
+        }
+        if (sensorWanted_) {
+            if (ASensorEventQueue_registerSensor(sensorQueue_, lightSensor_,
+                                                 LIGHT_SENSOR_RATE_US, 0) < 0) {
+                LOG(ERROR) << "failed to enable the light sensor";
+                return;
+            }
+        } else {
+            ASensorEventQueue_disableSensor(sensorQueue_, lightSensor_);
+            // A reading from before is no longer current.
+            lux_ = -1.0f;
+        }
+        sensorEnabled_ = sensorWanted_;
+    }
+
+    static int onLightEvents(int /*fd*/, int /*events*/, void* data) {
+        auto* self = static_cast<XiaomiMalachiteUdfpsHandler*>(data);
+        ASensorEvent event;
+        while (ASensorEventQueue_getEvents(self->sensorQueue_, &event, 1) > 0) {
+            if (event.type == ASENSOR_TYPE_LIGHT) {
+                self->lux_ = event.light;
+            }
+        }
+        return 1;  // keep receiving
+    }
+
+    void lightSensorLoop() {
+        ASensorManager* manager = ASensorManager_getInstanceForPackage("");
+        const ASensor* sensor =
+                manager ? ASensorManager_getDefaultSensor(manager, ASENSOR_TYPE_LIGHT) : nullptr;
+        if (sensor == nullptr) {
+            LOG(ERROR) << "no light sensor, low light unlock disabled";
+            return;
+        }
+        ALooper* looper = ALooper_prepare(0);
+        ASensorEventQueue* queue =
+                ASensorManager_createEventQueue(manager, looper, 0, onLightEvents, this);
+        if (queue == nullptr) {
+            LOG(ERROR) << "failed to create a sensor queue, low light unlock disabled";
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(sensorLock_);
+            lightSensor_ = sensor;
+            sensorQueue_ = queue;
+            // An authentication may have started before the sensor service was up.
+            applyLightSensorLocked();
+        }
+        LOG(INFO) << "low light unlock ready (lux <= " << lowLightLux_ << ", brightness <= "
+                  << lowLightBrightness_ << ")";
+        while (true) {
+            ALooper_pollOnce(-1, nullptr, nullptr, nullptr);
+        }
     }
 
     void applyTouchFodLocked() {

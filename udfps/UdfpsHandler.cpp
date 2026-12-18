@@ -61,6 +61,8 @@
 // brightness threshold. persist.vendor.sys.fp.expolevel 0x88 marks the sensor as able to
 // capture at low brightness (MIUI's GXZW_LOWLIGHT_SENSOR).
 #define LOWLIGHT_EXPOLEVEL 0x88
+// Settings > Security > Fingerprint > Low light unlock, off by default.
+#define LOWLIGHT_SWITCH_PROP "persist.sys.malachite.fp_lowlight"
 #define LIGHT_SENSOR_RATE_US 200000
 
 // The panel mode, as the DRM driver set it last (30 in AOD, see config_dozeRefreshRate).
@@ -579,7 +581,8 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
 
     // Called with fodLock_ held.
     bool isLowLightLocked() {
-        if (!lowLightSupported_ || lowLightFailed_) {
+        if (!lowLightSupported_ || lowLightFailed_ ||
+            !android::base::GetBoolProperty(LOWLIGHT_SWITCH_PROP, false)) {
             return false;
         }
         float lux = lux_.load();

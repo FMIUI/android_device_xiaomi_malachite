@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The Shinkai Project
+# SPDX-License-Identifier: Apache-2.0
+
+# Settings (system_app) stores the low light fingerprint unlock switch.
+set_prop(system_app, malachite_fp_lowlight_prop)

@@ -1,6 +1,6 @@
 #!/bin/bash
 D=device/xiaomi/malachite/patches
-for T in frameworks/base frameworks/native; do
+for T in frameworks/base frameworks/native packages/apps/Settings; do
   [ -e "$T/.git" ] || continue
   for F in "$D/$T"/*.patch; do
     [ -f "$F" ] || continue

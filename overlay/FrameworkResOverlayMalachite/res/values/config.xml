@@ -603,15 +603,17 @@
     <!-- Colour modes in Settings > Display > Colors: vendor render intents 256 + n from the
          panel PQ table (/vendor/etc/o16u_*_pq.xml, identical for all four panels), Xiaomi's
          own modes with an sRGB and a Display P3 variant each. Only intents whose table
-         entries differ are listed: 0x100-0x102 are identical to each other, 0x10c equals
+         entries differ are listed: 0x100 and 0x101 are identical, 0x10c equals
          stock 0x10b (extract-files.py lowers expert sRGB's saturation). 0x10d (expert
          wide colour) is left out: without Xiaomi's display service it shows only a
          faint red. Natural (0) is left out too: it lets SurfaceFlinger use the
          table's MediaTek template modes (HAL_sRGB / HAL_displayP3), where the panel looks
          pink and wide-colour content turns pink.
          The first entry is the default, and the framework also falls back to it when the
-         stored mode is no longer offered, so phones left on Natural move to native D65. -->
+         stored mode is no longer offered. It is stock's: HyperOS runs smart_MC (0x102,
+         PQ mode 10) on the sRGB colour mode. -->
     <integer-array name="config_availableColorModes">
+        <item>258</item> <!-- 0x102 smart_MC -->
         <item>273</item> <!-- 0x111 Native_D65 -->
         <item>263</item> <!-- 0x107 GM1 -->
         <item>264</item> <!-- 0x108 GM2 -->
@@ -622,6 +624,7 @@
     <!-- Let SurfaceFlinger pick sRGB or Display P3 per content in every mode, and clear
          any forced composition colour mode left from older builds. -->
     <integer-array name="config_displayCompositionColorModes">
+        <item>258</item>
         <item>273</item>
         <item>263</item>
         <item>264</item>
@@ -630,6 +633,7 @@
     </integer-array>
     <integer-array name="config_displayCompositionColorSpaces">
         <item>0</item> <!-- COLOR_MODE_DEFAULT -->
+        <item>0</item>
         <item>0</item>
         <item>0</item>
         <item>0</item>

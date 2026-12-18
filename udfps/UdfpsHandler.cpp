@@ -63,6 +63,19 @@
 #define LOWLIGHT_EXPOLEVEL 0x88
 #define LIGHT_SENSOR_RATE_US 200000
 
+// The panel mode, as the DRM driver set it last (30 in AOD, see config_dozeRefreshRate).
+#define DYNAMIC_FPS_PATH "/sys/devices/virtual/mi_display/disp_feature/disp-DSI-0/dynamic_fps"
+// The panels' AOD mode. It runs the panel in its idle mode, and the kernel's spot-ready
+// delay assumes 120 Hz frames, so the spot must not be lit in it.
+#define AOD_FPS 30
+// Lighting the spot in AOD and with the screen off waits for SystemUI's press (its
+// UDFPS refresh rate request takes the panel out of the AOD mode) and for a mode other
+// than AOD_FPS that has held this long, but never longer than the limits.
+#define AOD_EXIT_STABLE_MS 30
+#define AOD_EXIT_FRAMEWORK_WAIT_MS 400
+#define AOD_EXIT_MAX_WAIT_MS 600
+#define AOD_EXIT_POLL_MS 5
+
 using ::aidl::android::hardware::biometrics::fingerprint::AcquiredInfo;
 
 namespace {
@@ -340,6 +353,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             wasDown = framePressed_ || touchPressed_;
             framePressed_ = false;
             touchPressed_ = false;
+            lightPending_ = false;
             operationActive_ = false;
         }
         setLightSensor(false);
@@ -419,6 +433,70 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
     bool sensorWanted_ = false;
     bool sensorEnabled_ = false;
 
+    // A thread waits to light the spot until the panel has left the AOD mode.
+    bool lightPending_ = false;
+
+    static int readDynamicFps() {
+        std::string content;
+        int fps;
+        if (!android::base::ReadFileToString(DYNAMIC_FPS_PATH, &content) ||
+            !android::base::ParseInt(android::base::Trim(content), &fps)) {
+            return -1;
+        }
+        return fps;
+    }
+
+    // Called with fodLock_ held. In AOD and with the screen off, light the spot only once
+    // the panel runs a normal mode again, as stock: MIUI's SurfaceFlinger raises the rate
+    // to fod_monitor_default_fps (120) on a FOD press and the panel driver waits for
+    // dynamic_fps to leave 30 before it lights the spot. Here SystemUI's press asks for
+    // the UDFPS refresh rate, which outranks the doze vote. When the screen turns on for a
+    // screen-off press, the doze vote switches to the AOD mode first; a spot lit then is
+    // put out by that switch and the sensor captures without it.
+    void lightSpotAfterAodLocked() {
+        if (lightPending_) {
+            return;
+        }
+        lightPending_ = true;
+        std::thread([this]() {
+            using namespace std::chrono;
+            const auto start = steady_clock::now();
+            auto stableSince = start;
+            int lastFps = readDynamicFps();
+            while (true) {
+                std::this_thread::sleep_for(milliseconds(AOD_EXIT_POLL_MS));
+                int fps = readDynamicFps();
+                const auto now = steady_clock::now();
+                if (fps != lastFps) {
+                    lastFps = fps;
+                    stableSince = now;
+                }
+                std::lock_guard<std::mutex> lock(fodLock_);
+                if (!lightPending_) {
+                    return;
+                }
+                if ((!framePressed_ && !touchPressed_) || !fodEnabled_) {
+                    lightPending_ = false;
+                    return;
+                }
+                bool framework = framePressed_ ||
+                                 now - start >= milliseconds(AOD_EXIT_FRAMEWORK_WAIT_MS);
+                bool modeReady = fps != AOD_FPS &&
+                                 now - stableSince >= milliseconds(AOD_EXIT_STABLE_MS);
+                bool timedOut = now - start >= milliseconds(AOD_EXIT_MAX_WAIT_MS);
+                if ((framework && modeReady) || timedOut) {
+                    lightPending_ = false;
+                    LOG(INFO) << "Lighting the spot after "
+                              << duration_cast<milliseconds>(now - start).count()
+                              << " ms at " << fps << " Hz"
+                              << (framework && modeReady ? "" : " (timed out)");
+                    setLocalHbm(true);
+                    return;
+                }
+            }
+        }).detach();
+    }
+
     void onPress(bool fromTouch) {
         {
             std::lock_guard<std::mutex> lock(fodLock_);
@@ -441,7 +519,11 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
                 reported = touchPressed_ && now - touchPressedAt_ < std::chrono::seconds(1);
                 framePressed_ = true;
             }
-            setLocalHbm(true);
+            if (displayOff_) {
+                lightSpotAfterAodLocked();
+            } else {
+                setLocalHbm(true);
+            }
             if (reported) {
                 return;
             }
@@ -458,6 +540,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
                 return;
             }
             touchPressed_ = false;
+            lightPending_ = false;
             // In AOD and with the screen off SystemUI's press comes from the AOD interrupt
             // sensor, which has no release: SystemUI sends one only from a 1 s timeout or
             // an acquired message, and only while its overlay is still the same. A stale
@@ -480,6 +563,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             bool wasDown = framePressed_ || touchPressed_;
             framePressed_ = false;
             touchPressed_ = false;
+            lightPending_ = false;
             if (!wasDown) {
                 return;
             }
@@ -600,6 +684,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         bool on = fodRequested_ && (!(ignoreTouches_ && keyguardOp_) || displayOff_);
         fodEnabled_ = on;
         if (!on) {
+            lightPending_ = false;
             setLocalHbm(false);
         }
         int buf[MAX_BUF_SIZE] = {TOUCH_ID, Touch_Fod_Enable, on ? 1 : 0};

@@ -133,6 +133,11 @@ TARGET_VENDOR_PROP += $(DEVICE_PATH)/vendor.prop
 
 # Recovery
 TARGET_RECOVERY_PIXEL_FORMAT := BGRA_8888
+# Recovery takes these percentages of lcd-backlight/max_brightness, which says 20479
+# (Xiaomi's clone scale) while the panel takes levels up to 4095: 3 % is 614 (15 % of
+# the panel's range), 1 % (204) when the screen dims.
+TARGET_RECOVERY_UI_BRIGHTNESS_DIMMED := 1
+TARGET_RECOVERY_UI_BRIGHTNESS_NORMAL := 3
 TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/init/fstab.mt6878
 TARGET_USERIMAGES_USE_F2FS := true
 

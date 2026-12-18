@@ -395,9 +395,16 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
                 return;
             }
             touchPressed_ = false;
-            if (framePressed_) {
+            // In AOD and with the screen off SystemUI's press comes from the AOD interrupt
+            // sensor, which has no release: SystemUI sends one only from a 1 s timeout or
+            // an acquired message, and only while its overlay is still the same. A stale
+            // framework press then kept every later touch release from turning the spot
+            // off, until the phone was locked again. There the touch IC is the only real
+            // finger, so its release ends the press.
+            if (framePressed_ && !displayOff_) {
                 return;
             }
+            framePressed_ = false;
             setLocalHbm(false);
         }
         notifyReleased("touch");

@@ -133,6 +133,42 @@ ro.vendor.hdr10plus.enable=1
 ro.vendor.mtk_cuva_hdr_support=1
 ro.vendor.mtk_hdr10p_adaptive_support=1
 
+# DisplayFeature, as in stock's vendor and odm build.prop
+persist.vendor.dc_backlight.enable=false
+ro.vendor.all_modes.colorpick_adjust=true
+ro.vendor.bcbc.enable=true
+ro.vendor.cabc.enable=false
+ro.vendor.colorpick_adjust=true
+ro.vendor.disable_idle_fps.threshold=1580
+ro.vendor.display.adaptive_hdr.enable=false
+ro.vendor.display.all_modes_support_WCG.enable=true
+ro.vendor.display.aod_monitor_default_fps=30
+ro.vendor.display.dolbyvision.support=true
+ro.vendor.display.fod_monitor_default_fps=120
+ro.vendor.display.idle_fps=60
+ro.vendor.display.is_standard_mode=true
+ro.vendor.display.touch.idle.enable=true
+ro.vendor.display.tp_idle_fps=60
+ro.vendor.display.type=oled
+ro.vendor.display.update_gray_by_temperature=true
+ro.vendor.displayfeature.dump=true
+ro.vendor.fps.switch.default=true
+ro.vendor.fps.switch.thermal=true
+ro.vendor.gcp.enable=true
+ro.vendor.hbm_backlight.enable=true
+ro.vendor.histogram.enable=0
+ro.vendor.localhbm.enable=true
+ro.vendor.media.video.style.support=true
+ro.vendor.mtk.pq.aidl=true
+ro.vendor.mtk.pq.odm=true
+ro.vendor.sdr2hdr.by.layer.support=false
+ro.vendor.sre.enable=false
+ro.vendor.standard.video.enable=true
+ro.vendor.video_box.version=2
+ro.vendor.whitepoint_calibration_enable=false
+ro.vendor.xiaomi.bl.poll=true
+vendor.displayfeature.entry.enable=true
+
 # DRM
 ro.netflix.bsp_rev=MT6878-38373-1
 

@@ -263,3 +263,9 @@ BOARD_AVB_ODM_DLKM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
 # Inherit the proprietary files
 include vendor/xiaomi/malachite/BoardConfigVendor.mk
 -include vendor/malachite-extras/BoardConfigExtras.mk
+
+# Dolby Vision: SurfaceFlinger reports it again (Android 17), re-applied on every build
+MALACHITE_DV_PATCHED := $(shell bash device/xiaomi/malachite/patches/apply-dolby-vision.sh)
+ifneq ($(MALACHITE_DV_PATCHED),)
+$(warning Dolby Vision SurfaceFlinger patch did not apply to this ROM's frameworks/native; Dolby Vision may not be offered to players)
+endif

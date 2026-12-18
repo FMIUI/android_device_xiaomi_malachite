@@ -267,3 +267,9 @@ MALACHITE_DV_PATCHED := $(shell bash device/xiaomi/malachite/patches/apply-dolby
 ifneq ($(MALACHITE_DV_PATCHED),)
 $(warning Dolby Vision SurfaceFlinger patch did not apply to this ROM's frameworks/native; Dolby Vision may not be offered to players)
 endif
+
+# Framework patches (TypeFx, device name, AOD refresh rate, haptics, flashlight), re-applied on every build
+MALACHITE_FW_PATCHED := $(shell bash device/xiaomi/malachite/patches/apply-frameworks.sh)
+ifneq ($(findstring malachite-patch-failed,$(MALACHITE_FW_PATCHED)),)
+$(error $(MALACHITE_FW_PATCHED). Refresh that patch for the synced source)
+endif

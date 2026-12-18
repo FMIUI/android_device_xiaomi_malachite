@@ -532,6 +532,9 @@ PRODUCT_FS_COMPRESSION := 1
 $(call soong_config_set, vibrator, vibratortargets, vibratoraidlV2target)
 # Stock's DTBO plays effect ids below vib_effect_id_boundary (10) from RAM.
 $(call soong_config_set, qti_vibrator, max_ram_effect, 9)
+# CLICK's own RAM waveform is too weak to feel (launcher, recents); stock's
+# recents feedback feels like HEAVY_CLICK (5), tested on the phone.
+$(call soong_config_set, qti_vibrator, click_ram_effect, 5)
 PRODUCT_PACKAGES += \
     vendor.qti.hardware.vibrator.impl \
     vendor.qti.hardware.vibrator.service

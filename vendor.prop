@@ -436,6 +436,9 @@ debug.sf.earlyGl.app.duration=14600000
 debug.sf.treat_170m_as_sRGB=1
 ro.surface_flinger.clear_slots_with_set_layer_buffer=false
 ro.surface_flinger.enable_frame_rate_override=false
+# Stock odm: 60 fps for games once game mode overrides are enabled (they are off
+# while debug.graphics.game_default_frame_rate.disabled is true, as on stock).
+ro.surface_flinger.game_default_frame_rate_override=60
 ro.surface_flinger.ignore_hdr_camera_layers=true
 # Refresh rate as stock: no content detection and an 1100 ms idle timer
 # (stock: debug.sf.set_idle_timer_ms=1100). With 80 ms and content detection the

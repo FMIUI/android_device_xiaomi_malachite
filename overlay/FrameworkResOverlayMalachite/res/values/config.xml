@@ -517,6 +517,9 @@
          -->
     <string name="config_mainBuiltInDisplayCutout">M 0,0 H -33 V 110 H 33 V 0 H 0 Z</string>
 
+    <!-- Haptic feedback waveforms per action, as stock HyperOS. -->
+    <string name="config_hapticFeedbackCustomizationFile" translatable="false">/vendor/etc/haptic_feedback_customization.xml</string>
+
     <!-- The fixed keyboard vibration strength in [0,1], or -1 to indicate the strength not fixed
          and should depend on the touch feedback intensity user setting -->
     <item name="config_keyboardHapticFeedbackFixedAmplitude" type="dimen">0.62</item>

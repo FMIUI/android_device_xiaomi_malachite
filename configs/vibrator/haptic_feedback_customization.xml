@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<!--
+     Haptic feedback that plays the same waveform as stock HyperOS. Stock's
+     framework picks a waveform per action from sys.haptic.<action>=<id>,<strength>
+     (vendor build.prop); the ids are the vibrator HAL effect ids, which the
+     haptics drivers play from RAM (id + 1, below vib_effect_id_boundary 10).
+     Only actions with a clear AOSP counterpart are mapped; the rest keep the
+     AOSP default. Stock's per-action strength has no equivalent here.
+-->
+<haptic-feedback-constants>
+    <!-- LONG_PRESS: sys.haptic.long.press=0,1 -->
+    <constant id="0">
+        <vibration-effect>
+            <predefined-effect name="click" />
+        </vibration-effect>
+    </constant>
+    <!-- KEYBOARD_TAP: sys.haptic.keyboard=7,2 -->
+    <constant id="3">
+        <vibration-effect>
+            <predefined-effect name="ringtone_2" />
+        </vibration-effect>
+    </constant>
+    <!-- TOGGLE_ON: sys.haptic.switch=9,2 -->
+    <constant id="21">
+        <vibration-effect>
+            <predefined-effect name="ringtone_4" />
+        </vibration-effect>
+    </constant>
+    <!-- TOGGLE_OFF: sys.haptic.switch=9,2 -->
+    <constant id="22">
+        <vibration-effect>
+            <predefined-effect name="ringtone_4" />
+        </vibration-effect>
+    </constant>
+    <!-- DRAG_START: sys.haptic.pickup=2,2 -->
+    <constant id="25">
+        <vibration-effect>
+            <predefined-effect name="tick" />
+        </vibration-effect>
+    </constant>
+</haptic-feedback-constants>

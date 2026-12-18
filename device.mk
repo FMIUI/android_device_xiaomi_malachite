@@ -655,7 +655,8 @@ PRODUCT_PACKAGES += \
     mkfs.ntfs \
     mount.ntfs
 
-# TypeFx: typing animations and deletion particles in every text field
-# (framework side in patches/frameworks/base, off until turned on in the app)
+# TypeFx: typing animations and deletion particles in every text field, loaded from the
+# installed (updatable, presigned) TypeFx app
 PRODUCT_PACKAGES += \
-    TypeFx
+    TypeFx \
+    typefx-host

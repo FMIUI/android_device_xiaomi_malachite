@@ -19,6 +19,8 @@
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <atomic>
+#include <cstdlib>
+#include <cstring>
 #include <chrono>
 #include <fstream>
 #include <mutex>
@@ -120,12 +122,102 @@ static disp_event_resp* parseDispEvent(int fd) {
     return (struct disp_event_resp*)&event_data[0];
 }
 
+// AOD brightness. At 30 Hz the panel ignores the backlight: it shows AOD at its high level
+// (DBV 242, 60 nit) unless the AOD level is set, as HyperOS does (low 5 nit, high 60 nit).
+// SystemUI picks the AOD backlight from the AOD light sensor: 2 (dark) or 16 (bright) of
+// 255, which is far below or far above this on every backlight scale up to 16383.
+#define AOD_HIGH_BACKLIGHT_MIN 100
+#define AOD_FPS 30
+
+static int readDynamicFps() {
+    std::string content;
+    if (!android::base::ReadFileToString(DYNAMIC_FPS_PATH, &content)) {
+        return -1;
+    }
+    return atoi(content.c_str());
+}
+
+static void aodBrightnessLoop() {
+    android::base::unique_fd fd(open(DISP_FEATURE_PATH, O_RDWR));
+    if (fd < 0) {
+        LOG(ERROR) << "AOD brightness: failed to open " << DISP_FEATURE_PATH;
+        return;
+    }
+    for (__u32 type : {(__u32)MI_DISP_EVENT_POWER, (__u32)MI_DISP_EVENT_BACKLIGHT}) {
+        disp_event_req req;
+        req.base.flag = 0;
+        req.base.disp_id = MI_DISP_PRIMARY;
+        req.type = type;
+        ioctl(fd.get(), MI_DISP_IOCTL_REGISTER_EVENT, &req);
+    }
+
+    int power = -1;
+    int backlight = -1;
+    int applied = -1;
+    int retries = 0;
+    struct pollfd pfd = {.fd = fd.get(), .events = POLLIN, .revents = 0};
+    while (true) {
+        bool doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
+        // The panel switches to 30 Hz shortly after it enters doze and nothing reports
+        // it, so check again for a few seconds.
+        int rc = poll(&pfd, 1, doze && applied < 0 && retries > 0 ? 200 : -1);
+        if (rc < 0) {
+            continue;
+        }
+        if (rc > 0) {
+            char buf[256];
+            ssize_t size = read(fd.get(), buf, sizeof(buf));
+            if (size < (ssize_t)(sizeof(disp_event) + sizeof(int))) {
+                continue;
+            }
+            disp_event_resp* ev = (disp_event_resp*)buf;
+            int value;
+            memcpy(&value, ev->data, sizeof(value));
+            if (ev->base.type == MI_DISP_EVENT_POWER) {
+                power = value;
+                applied = -1;
+                retries = 25;
+            } else if (ev->base.type == MI_DISP_EVENT_BACKLIGHT) {
+                backlight = value;
+            }
+        } else if (retries > 0) {
+            retries--;
+        }
+
+        if (power != MI_DISP_POWER_LP1 && power != MI_DISP_POWER_LP2) {
+            continue;
+        }
+        if (readDynamicFps() != AOD_FPS) {
+            continue;
+        }
+        int want = backlight >= AOD_HIGH_BACKLIGHT_MIN ? DOZE_BRIGHTNESS_HBM : DOZE_BRIGHTNESS_LBM;
+        if (want == applied) {
+            continue;
+        }
+        disp_doze_brightness_req req;
+        req.base.flag = 0;
+        req.base.disp_id = MI_DISP_PRIMARY;
+        req.doze_brightness = want;
+        if (ioctl(fd.get(), MI_DISP_IOCTL_SET_DOZE_BRIGHTNESS, &req) < 0) {
+            PLOG(ERROR) << "AOD brightness: failed to set " << want;
+            retries = 0;
+            continue;
+        }
+        LOG(INFO) << "AOD brightness " << (want == DOZE_BRIGHTNESS_HBM ? "high" : "low")
+                  << " (backlight " << backlight << ")";
+        applied = want;
+    }
+}
+
 }  // anonymous namespace
 
 class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
   public:
     void init(fingerprint_device_t* device) {
         mDevice = device;
+        // The panel's 30 Hz AOD mode ignores the backlight and runs at its AOD high
+        // level unless it is told which AOD level to use, as stock does.
+        std::thread([]() { aodBrightnessLoop(); }).detach();
         touch_fd_ = android::base::unique_fd(open(TOUCH_DEV_PATH, O_RDWR));
         disp_fd_ = android::base::unique_fd(open(DISP_FEATURE_PATH, O_RDWR));
 

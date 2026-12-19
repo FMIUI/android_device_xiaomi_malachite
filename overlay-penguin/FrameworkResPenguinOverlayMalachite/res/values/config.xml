@@ -44,5 +44,10 @@
          never sends Feature::DOUBLE_TAP to vendor.aospa.power, so the touch IC's double
          tap mode stayed off. Default: wake the device. -->
     <integer name="config_doubleTapKeyCode">143</integer>
+
+    <!-- AOSPA's KeyHandler takes the gesture keys while the screen is off and is off by
+         default. PhoneWindowManager drops KEYCODE_WAKEUP and leaves it to KeyHandler, so
+         without it the double tap the touch IC reports never woke the device. -->
+    <bool name="config_enableKeyHandler">true</bool>
     <integer name="config_doubleTapDefault">1</integer>
 </resources>

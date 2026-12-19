@@ -166,7 +166,11 @@ repo sync -c -j16 --force-sync --no-clone-bundle --no-tags
 ```
 If the vendor blobs come down as tiny text files (LFS pointers), run `cd vendor/xiaomi/malachite && git lfs pull && cd -`.
 
-Keys in `vendor/lineage-priv/keys`, the same way as Shinkai, but with your Lunaris keys archive.
+Keys in `vendor/lineage-priv/keys`, the same way as Shinkai, but with `~/lunaris-keys.tar.gz`:
+```
+mkdir -p vendor/lineage-priv && tar xzf ~/lunaris-keys.tar.gz -C vendor/lineage-priv
+```
+Patches are applied automatically by BoardConfig.mk (no manual apply step).
 
 Build:
 ```
@@ -194,11 +198,41 @@ m bacon 2>&1 | tee build.log
 | Penguin only: double tap to wake through vendor.aospa.power (`power/aospa`) | Penguin | Penguin 20261219-1052, testing |
 | Boost charging switch (Settings patch 0002 + init + sepolicy) | Penguin first, then all | Penguin 20261219-1052, testing |
 
-All branches have 30 Hz AOD and AOD brightness. Boost charging has a Settings switch only on PenguinOS (`clo`); the other ROMs have the device side but no switch yet.
+Later on 2026-12-19 (afternoon):
+
+| Change | Affects | Tested? |
+|---|---|---|
+| Penguin double tap to wake: overlay `config_enableKeyHandler` true + KeyHandler proximity patch | Penguin | Penguin 20261219-1333 built, DT2W not tested yet |
+| Smoothness: hwui + libgui MediaTek FPSGO/GED, SurfaceFlinger fixes, rebased per ROM | all Lineage-based branches | Shinkai 1416 + Lunaris 3.14 built ✅; lineage-24.0/pixelos/infinityx-17 apply-checked only |
+| Boost charging Settings switch (patch `packages/apps/Settings/0002`) | all branches | Shinkai + Lunaris built ✅ |
+| `apply-frameworks.sh` now also patches frameworks/native (it skipped it on 4 branches) | lineage-24.0, pixelos, infinityx-17, lunaris | Lunaris built ✅ |
+| Lunaris: removed Shinkai-only IMS/updater modules; no SMPTE 2094-50 patch (Android 16 lacks it) | Lunaris | built ✅ |
+| extras `sepolicy-patch.sh`: `platform_app` on Android 16 | Lunaris | built ✅ |
+
+All branches have 30 Hz AOD, AOD brightness, boost charging (switch + device side) and the smoothness patches.
+
+**Known upstream break (Shinkai, 2026-12-19):** `vendor/custom` commit 692e1ca adds `PixelNowPlaying`, which exists in no repo, so the build stops with `includes non-existent modules ... PixelNowPlaying`. Until Shinkai fixes it, comment out those 3 lines in `vendor/custom/config/common.mk` in your tree (do not push anything for it).
 
 **If a build fails:**
-1. Find the first error: `grep -m5 -E "^FAILED:|error:" build.log`.
+1. Find the first error: `grep -m5 -E "^FAILED:|error:|malachite-patch-failed" build.log`.
 2. Send that file.
+
+## When the ROM changes upstream and breaks the build
+
+ROMs change every day; our device branch stays the same until we change it. What usually breaks, and what to do:
+
+| Error | Cause | Fix |
+|---|---|---|
+| `malachite-patch-failed: <file> does not apply` | the ROM changed a file one of our patches edits | refresh that one patch on the new source (an agent can do it in minutes); the rest of the build is fine |
+| `includes non-existent modules in PRODUCT_PACKAGES` | the ROM or our device.mk names something not in the tree | if it is the ROM's line (like PixelNowPlaying): comment it out locally; if ours: fix the branch |
+| `unknown type X` / sepolicy errors | the ROM renamed or removed a sepolicy type | small fix in our sepolicy (or extras) |
+| C++ `error:` in frameworks/native or base | a patch applied but no longer fits the code | refresh that patch |
+
+Rules that keep this safe:
+- Our patches stop applying (they do not half-apply), and the message names the exact file.
+- Upstream breaks of the ROM itself: fix locally in the tree, never push ROM repos.
+- Keep the last good zip in `~/releases` until the new one boots.
+- After any fix: build, test, then push the branch (normal push).
 
 The most likely errors after today's changes:
 - `partition is different ... prebuilt_<name>`: the vendor has a stock library that the ROM also builds from source.

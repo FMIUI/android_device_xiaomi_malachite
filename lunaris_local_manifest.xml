@@ -10,7 +10,7 @@
 
   <!-- Kernel (prebuilt), vendor -->
   <remove-project path="device/xiaomi/malachite-kernel" optional="true" />
-  <project path="device/xiaomi/malachite-kernel" name="android_device_xiaomi_malachite-kernel" remote="fmiui" revision="lineage-23.2" />
+  <project path="device/xiaomi/malachite-kernel" name="android_device_xiaomi_malachite-kernel" remote="fmiui" revision="lineage-24.0" />
   <remove-project path="vendor/xiaomi/malachite" optional="true" />
   <project path="vendor/xiaomi/malachite" name="proprietary_vendor_xiaomi_malachite" remote="fmiui" revision="lineage-23.2" />
 
@@ -23,6 +23,11 @@
   <project path="device/mediatek/sepolicy_vndr" name="android_device_mediatek_sepolicy_vndr" remote="fmiui" revision="lunaris" />
   <remove-project path="vendor/mediatek/ims" optional="true" />
   <project path="vendor/mediatek/ims" name="android_vendor_mediatek_ims" remote="malachite-project" revision="06c462f1dfc2bb62e70e1d827b14bb364dc97857" upstream="lineage-24.0" />
+
+  <!-- Haptics: FMIUI fork of LineageOS's QTI vibrator HAL (lineage-23.2 + max_ram_effect, click_ram_effect,
+       set in device.mk); LineageOS's own ignores those settings -->
+  <remove-project path="vendor/qcom/opensource/vibrator" optional="true" />
+  <project path="vendor/qcom/opensource/vibrator" name="android_vendor_qcom_opensource_vibrator" remote="fmiui" revision="lineage-23.2" />
 
   <!-- Dolby control app -->
   <remove-project path="hardware/dolby" optional="true" />

@@ -1,0 +1,46 @@
+From b41265087369aa9f640651008cb5a319918cace4 Mon Sep 17 00:00:00 2001
+From: Zoro <techbloogeratharv@gmail.com>
+Date: Sat, 19 Dec 2026 13:17:57 +0000
+Subject: [PATCH] KeyHandler: treat proximity as near only below 5 cm
+
+A gesture woke the device only if the proximity sensor read exactly its
+maximum range. Sensors whose far reading is something else, like the
+Elliptic ultrasound sensor on Xiaomi malachite, never woke: double tap
+to wake reported KEY_WAKEUP and nothing happened. Use LineageOS's
+definition of near (closer than 5 cm and than the sensor's range).
+---
+ .../java/com/android/server/policy/KeyHandler.java    | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/policy/KeyHandler.java b/services/core/java/com/android/server/policy/KeyHandler.java
+index 1e05b24b9..4756b03f6 100644
+--- a/services/core/java/com/android/server/policy/KeyHandler.java
++++ b/services/core/java/com/android/server/policy/KeyHandler.java
+@@ -73,6 +73,9 @@ public class KeyHandler {
+     // 1 = enabled, 0 = disabled.
+     private static final int GESTURES_DEFAULT = 1; // 0 = disabled, 1 = enabled
+ 
++    // Same as LineageOS's PowerManagerService proximity check on wake.
++    private static final float PROXIMITY_NEAR_THRESHOLD = 5.0f;
++
+     private static final String DOZE_INTENT = "com.android.systemui.doze.pulse";
+ 
+     // Supported actions.
+@@ -692,7 +695,13 @@ public class KeyHandler {
+                     return;
+                 }
+                 mHandler.removeMessages(GESTURE_REQUEST);
+-                if (event.values[0] == mProximitySensor.getMaximumRange()) {
++                // Near as LineageOS's proximity check on wake defines it: closer than
++                // 5 cm and than the sensor's range. Sensors whose far reading is not
++                // exactly their maximum range (the Elliptic ultrasound one) never woke.
++                final float distance = event.values[0];
++                final boolean near = distance >= 0.0f && distance < PROXIMITY_NEAR_THRESHOLD
++                        && distance < mProximitySensor.getMaximumRange();
++                if (!near) {
+                     Message msg = getMessageForKeyEvent(keyEvent);
+                     mHandler.sendMessage(msg);
+                 }
+-- 
+2.43.0
+

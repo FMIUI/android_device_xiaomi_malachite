@@ -22,3 +22,6 @@ set_prop(vendor_init, vendor_camera_privapp_list_prop)
 # odm display.rc creates DisplayFeature's directories on persist and /data/vendor
 allow vendor_init vendor_persist_display_file:dir create_dir_perms;
 allow vendor_init vendor_display_vendor_data_file:dir create_dir_perms;
+
+# init.mt6878.power.rc applies the boost charging switch (Settings > Battery).
+get_prop(vendor_init, malachite_boost_charge_prop)

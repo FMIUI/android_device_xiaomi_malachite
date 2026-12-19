@@ -5,7 +5,7 @@ Every ROM has its own branch, and every branch has its own local manifest. All p
 
 | ROM | Android | Device branch | Local manifest (in that branch) | Product |
 |---|---|---|---|---|
-| Shinkai | 17 | `shinkai` (SOFOD test: `feature/aod-fod-120`) | `malachite.xml` | `shinkai_malachite` |
+| Shinkai | 17 | `shinkai` | `malachite.xml` | `shinkai_malachite` |
 | Penguin OS | 17 | `clo` | `penguin.xml` | `aospa_malachite` |
 | PixelOS | 17 | `pixelos` | `manifests/pixelos.xml` | `custom_malachite` |
 | Project Infinity X | 17 | `infinityx-17` | `manifests/infinityx.xml` | `infinity_malachite` |
@@ -31,6 +31,7 @@ git config --global user.name "Zoro"; git config --global user.email "<your emai
 ```
 
 Rules that keep builds clean:
+- **Only one ROM source tree on the server at a time** (server rule). To build another ROM: finish and upload the current one, delete its folder (`rm -rf ~/penguin`), then sync the next.
 - One folder per ROM (`~/shinkai`, `~/penguin`, ...). Never mix two ROMs in one folder.
 - Run long jobs in tmux: `tmux new -s build`, detach with Ctrl-b then d, come back with `tmux attach -t build`.
 - Start every build in a fresh shell. Don't pipe `lunch` or `breakfast` through `tee`.
@@ -52,7 +53,7 @@ mkdir -p .repo/local_manifests
 curl -fsSL https://raw.githubusercontent.com/FMIUI/android_device_xiaomi_malachite/shinkai/malachite.xml -o .repo/local_manifests/malachite.xml
 repo sync -c --force-sync --no-tags --no-clone-bundle -j16
 ```
-For the SOFOD test build, change the device line in `.repo/local_manifests/malachite.xml` from `revision="shinkai"` to `revision="feature/aod-fod-120"`, then `repo sync` again.
+Do **not** build from `feature/aod-fod-120`: it breaks screen-off fingerprint with AOD off (tested 2026-12-19). `malachite.xml` already points at `shinkai`.
 
 Keys (`shinkai.tar.gz` has a `keys/` folder with `keys.mk`):
 ```
@@ -189,6 +190,11 @@ m bacon 2>&1 | tee build.log
 | manifests switched from malachite-project to FMIUI | all | Penguin build running now |
 | `infinityx.xml` now also syncs the device tree; new `pixelos.xml` | Infinity X, PixelOS | not built yet |
 | Lunaris vendor: sRGB saturation and Dolby config only | Lunaris | not built yet |
+| 30 Hz AOD through the display DOZE state (SystemUI overlay) + automatic AOD brightness (udfps) | all ROMs | Penguin 20261219-1052, testing |
+| Penguin only: double tap to wake through vendor.aospa.power (`power/aospa`) | Penguin | Penguin 20261219-1052, testing |
+| Boost charging switch (Settings patch 0002 + init + sepolicy) | Penguin first, then all | Penguin 20261219-1052, testing |
+
+All branches have 30 Hz AOD and AOD brightness. Boost charging has a Settings switch only on PenguinOS (`clo`); the other ROMs have the device side but no switch yet.
 
 **If a build fails:**
 1. Find the first error: `grep -m5 -E "^FAILED:|error:" build.log`.

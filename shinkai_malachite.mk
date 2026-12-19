@@ -31,6 +31,9 @@ PRODUCT_BUILD_PROP_OVERRIDES += \
 
 PRODUCT_GMS_CLIENTID_BASE := android-xiaomi
 
+# OTA: point the updater at FMIUI/FMIUI-shinkai-ota
+PRODUCT_PACKAGES += UpdaterOverlayMalachite
+
 # Shinkai
 SHINKAI_MAINTAINER := Zoro
 WITH_GMS := true

@@ -4,4 +4,5 @@
 #
 
 PRODUCT_MAKEFILES := \
+    $(LOCAL_DIR)/lineage_malachite.mk \
     $(LOCAL_DIR)/shinkai_malachite.mk

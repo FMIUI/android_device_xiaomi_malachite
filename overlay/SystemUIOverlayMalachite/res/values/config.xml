@@ -50,4 +50,9 @@
     <bool name="config_vibrateOnIconAnimation">true</bool>
     <!-- Preferred max refresh rate at AOD & Ambient Display, if supported by the display. -->
     <integer name="config_aodMaxRefreshRate">60</integer>
+
+    <!-- Doze: let AOD put the display in the DOZE power state. Without this SystemUI
+         keeps it ON, so DisplayModeDirector never sees doze and config_dozeRefreshRate
+         (the panel's 30 Hz AOD mode, as on stock) is never used. -->
+    <bool name="doze_display_state_supported">true</bool>
 </resources>

@@ -573,14 +573,6 @@ PRODUCT_PACKAGES += \
     libaudio_aidl_conversion_common_ndk.vendor
 PRODUCT_SOONG_NAMESPACES += hardware/mediatek/libaedv
 
-# MTK IMS allowlist + config from the blobs (installed to /system next to ImsService)
-PRODUCT_PACKAGES += \
-    privapp-permissions-com.mediatek.ims.xml \
-    com.mediatek.ims.config.xml
-
-# OTA: point the updater at FMIUI/FMIUI-shinkai-ota
-PRODUCT_PACKAGES += UpdaterOverlayMalachite
-
 # TypeFx: typing animations and deletion particles in every text field, loaded from the
 # installed (updatable, presigned) TypeFx app
 PRODUCT_PACKAGES += \

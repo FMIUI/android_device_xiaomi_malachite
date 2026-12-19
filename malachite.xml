@@ -15,5 +15,5 @@
   <project path="device/mediatek/sepolicy_vndr" name="android_device_mediatek_sepolicy_vndr" remote="fmiui" revision="lineage-24.0" />
   <project path="vendor/mediatek/ims" name="android_vendor_mediatek_ims" remote="fmiui" revision="lineage-24.0" />
   <project path="hardware/xiaomi" name="android_hardware_xiaomi" remote="malachite" revision="lineage-24.0" />
-  <project path="device/xiaomi/malachite-kernel" name="android_device_xiaomi_malachite-kernel" remote="malachite" revision="lineage-24.0" />
+  <project path="device/xiaomi/malachite-kernel" name="android_device_xiaomi_malachite-kernel" remote="fmiui" revision="lineage-24.0" />
 </manifest>

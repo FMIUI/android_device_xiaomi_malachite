@@ -12,7 +12,7 @@
   <project path="device/mediatek/sepolicy_vndr" name="android_device_mediatek_sepolicy_vndr" remote="fmiui" revision="lineage-24.0" />
   <project path="vendor/mediatek/ims" name="android_vendor_mediatek_ims" remote="fmiui" revision="lineage-24.0" />
   <project path="hardware/xiaomi" name="android_hardware_xiaomi" remote="malachite" revision="lineage-24.0" />
-  <project path="device/xiaomi/malachite-kernel" name="android_device_xiaomi_malachite-kernel" remote="malachite" revision="lineage-24.0" />
+  <project path="device/xiaomi/malachite-kernel" name="android_device_xiaomi_malachite-kernel" remote="fmiui" revision="lineage-24.0" />
   <!-- Lineage HAL interfaces: touch, power-libperfmgr, health -->
   <project path="hardware/lineage/interfaces" name="android_hardware_lineage_interfaces" remote="lineage" revision="lineage-24.0" />
   <project path="hardware/google/pixel" name="android_hardware_google_pixel" remote="lineage" revision="lineage-24.0" />
@@ -22,7 +22,7 @@
        so it never finds malachite's motor. LineageOS' copy, which the device's vibrator setup
        was written for, also knows aw-haptic-hv, haptic_rt and si_haptic. -->
   <remove-project name="AOSPA/android_vendor_qcom-opensource_vibrator" />
-  <project path="vendor/qcom/opensource/vibrator" name="android_vendor_qcom_opensource_vibrator" remote="lineage" revision="lineage-24.0" />
+  <project path="vendor/qcom/opensource/vibrator" name="android_vendor_qcom_opensource_vibrator" remote="fmiui" revision="lineage-24.0" />
   <!-- NTFS tools for USB drives; vold's NTFS support is in patches/system/vold -->
   <project path="external/ntfs-3g" name="android_external_ntfs-3g" remote="lineage" revision="lineage-24.0" />
 </manifest>

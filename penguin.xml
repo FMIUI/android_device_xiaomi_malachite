@@ -4,7 +4,8 @@
   <remote name="lineage" fetch="https://github.com/LineageOS" />
 
   <project path="device/xiaomi/malachite" name="android_device_xiaomi_malachite" remote="fmiui" revision="clo" />
-  <project path="vendor/xiaomi/malachite" name="proprietary_vendor_xiaomi_malachite" remote="fmiui" revision="lineage-24.0" />
+  <!-- vendor branch shinkai: no stock IDisplayService client; CLO builds android.frameworks.displayservice@1.0 from source -->
+  <project path="vendor/xiaomi/malachite" name="proprietary_vendor_xiaomi_malachite" remote="fmiui" revision="shinkai" />
   <project path="vendor/malachite-extras" name="vendor_malachite-extras" remote="fmiui" revision="main" />
   <project path="hardware/mediatek" name="android_hardware_mediatek" remote="fmiui" revision="lineage-24.0" />
   <project path="hardware/dolby" name="android_hardware_dolby" remote="fmiui" revision="lineage-24.0" />

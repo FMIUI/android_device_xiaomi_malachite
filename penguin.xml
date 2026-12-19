@@ -2,7 +2,6 @@
 <manifest>
   <remote name="fmiui" fetch="https://github.com/FMIUI" />
   <remote name="lineage" fetch="https://github.com/LineageOS" />
-  <remote name="malachite" fetch="https://github.com/malachite-project" />
 
   <project path="device/xiaomi/malachite" name="android_device_xiaomi_malachite" remote="fmiui" revision="clo" />
   <project path="vendor/xiaomi/malachite" name="proprietary_vendor_xiaomi_malachite" remote="fmiui" revision="lineage-24.0" />
@@ -11,7 +10,7 @@
   <project path="hardware/dolby" name="android_hardware_dolby" remote="fmiui" revision="lineage-24.0" />
   <project path="device/mediatek/sepolicy_vndr" name="android_device_mediatek_sepolicy_vndr" remote="fmiui" revision="lineage-24.0" />
   <project path="vendor/mediatek/ims" name="android_vendor_mediatek_ims" remote="fmiui" revision="lineage-24.0" />
-  <project path="hardware/xiaomi" name="android_hardware_xiaomi" remote="malachite" revision="lineage-24.0" />
+  <project path="hardware/xiaomi" name="android_hardware_xiaomi" remote="fmiui" revision="lineage-24.0" />
   <project path="device/xiaomi/malachite-kernel" name="android_device_xiaomi_malachite-kernel" remote="fmiui" revision="lineage-24.0" />
   <!-- Lineage HAL interfaces: touch, power-libperfmgr, health -->
   <project path="hardware/lineage/interfaces" name="android_hardware_lineage_interfaces" remote="lineage" revision="lineage-24.0" />

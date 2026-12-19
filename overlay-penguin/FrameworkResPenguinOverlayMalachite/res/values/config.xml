@@ -15,6 +15,7 @@
          purple. Restore the panel's PQ modes from FrameworkResOverlayMalachite; the first is
          the default, and a stored AOSP mode falls back to it. -->
     <integer-array name="config_availableColorModes">
+        <item>258</item> <!-- 0x102 smart_MC (stock) -->
         <item>273</item> <!-- 0x111 Native_D65 -->
         <item>263</item> <!-- 0x107 GM1 -->
         <item>264</item> <!-- 0x108 GM2 -->
@@ -22,6 +23,7 @@
         <item>267</item> <!-- 0x10b expert_srgb -->
     </integer-array>
     <integer-array name="config_displayCompositionColorModes">
+        <item>258</item>
         <item>273</item>
         <item>263</item>
         <item>264</item>
@@ -30,6 +32,7 @@
     </integer-array>
     <integer-array name="config_displayCompositionColorSpaces">
         <item>0</item> <!-- COLOR_MODE_DEFAULT -->
+        <item>0</item>
         <item>0</item>
         <item>0</item>
         <item>0</item>

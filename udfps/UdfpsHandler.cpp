@@ -589,9 +589,11 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         if (lux < 0 || lux > lowLightLux_) {
             return false;
         }
-        // In AOD and with the screen off stock checks the ambient light only.
+        // Screen off or AOD: the panel does not do the 110 nit capture there. With the
+        // switch on, screen-off unlock with AOD off failed every time in the dark and
+        // worked with it off. Use the full brightness spot until that capture works.
         if (displayOff_) {
-            return true;
+            return false;
         }
         std::string content;
         int brightness;

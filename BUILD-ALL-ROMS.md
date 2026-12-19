@@ -10,8 +10,9 @@ Every ROM has its own branch, and every branch has its own local manifest. All p
 | PixelOS | 17 | `pixelos` | `manifests/pixelos.xml` | `custom_malachite` |
 | Project Infinity X | 17 | `infinityx-17` | `manifests/infinityx.xml` | `infinity_malachite` |
 | Lunaris | 16 | `lunaris` | `lunaris_local_manifest.xml` | `lineage_malachite` |
+| LineageOS | 17 | `lineage-24.0` | `manifests/lineage.xml` | `lineage_malachite` |
 
-`lineage-24.0` is the shared Android 17 base. It is not a separate ROM: it builds the Shinkai product. Build Shinkai from `shinkai`.
+`lineage-24.0` is the shared Android 17 base and also builds LineageOS 24.0 itself (`lineage_malachite`). Build Shinkai from `shinkai`.
 
 Vendor tree, by whether the ROM builds `android.frameworks.displayservice@1.0` from source:
 - **`shinkai`** (no stock IDisplayService library): Shinkai (its patches restore it) and Penguin OS (CLO keeps it).
@@ -144,10 +145,12 @@ git clone -b QPR3 https://github.com/FMIUI/infinity_priv_keys_malachite vendor/i
 ```
 If that folder only has `releasekey`, run `cd vendor/infinity-priv/keys && ./keys.sh` once. Then commit the generated keys to that private repo, so every build uses the same keys.
 
-Build:
+Keys used for the 2026-12-19 build: Zoro's archive (`infinityandderp.gpg`, ask him for the password) extracted into `vendor/infinity-priv/keys`, plus `~/infinity-extra-keys.tar.gz` (a generated `nfc` key, which the archive lacks), `testkey` = a copy of `releasekey`, and `keys.mk` with one line: `PRODUCT_DEFAULT_DEV_CERTIFICATE := vendor/infinity-priv/keys/releasekey`.
+
+Build (this tree's lunch takes product, release and variant as separate words):
 ```
 . build/envsetup.sh
-lunch infinity_malachite-user
+lunch infinity_malachite cp2a user
 m bacon 2>&1 | tee build.log
 ```
 - **Output:** `out/target/product/malachite/Project_Infinity-X-*.zip`
@@ -181,6 +184,30 @@ m bacon 2>&1 | tee build.log
 - **Output:** `out/target/product/malachite/Lunaris-*.zip`
 - **Ignore `manifests/malachite.xml` on this branch.** It's an old file; use `lunaris_local_manifest.xml`.
 
+
+---
+
+## 6. LineageOS 24.0 (Android 17)
+
+```
+mkdir ~/lineage && cd ~/lineage
+repo init -u https://github.com/LineageOS/android.git -b lineage-24.0 --git-lfs
+mkdir -p .repo/local_manifests
+curl -fsSL https://raw.githubusercontent.com/FMIUI/android_device_xiaomi_malachite/lineage-24.0/manifests/lineage.xml -o .repo/local_manifests/malachite.xml
+repo sync -c --force-sync --no-tags --no-clone-bundle -j16
+```
+Keys (generated 2026-12-19, Zoro keeps `lineage-keys.tar.gz`; always the same ones):
+```
+mkdir -p vendor/lineage-priv && tar xzf ~/lineage-keys.tar.gz -C vendor/lineage-priv
+```
+Build (patches apply automatically from BoardConfig.mk):
+```
+source build/envsetup.sh
+lunch lineage_malachite-cp2a-user
+m bacon 2>&1 | tee build.log
+```
+- **Output:** `out/target/product/malachite/lineage-24.0-*-UNOFFICIAL-malachite.zip`
+- **No Google apps** (plain LineageOS). Vendor branch is `shinkai` because apply-core.sh restores IDisplayService from source.
 ---
 
 ## What changed on 2026-12-19, and where it could break
@@ -202,7 +229,7 @@ Later on 2026-12-19 (afternoon):
 
 | Change | Affects | Tested? |
 |---|---|---|
-| Penguin double tap to wake: overlay `config_enableKeyHandler` true + KeyHandler proximity patch | Penguin | Penguin 20261219-1333 built, DT2W not tested yet |
+| Penguin double tap to wake: overlay `config_enableKeyHandler` true + KeyHandler proximity patch | Penguin | Penguin 20261219-1333 ✅ DT2W works (Zoro) |
 | Smoothness: hwui + libgui MediaTek FPSGO/GED, SurfaceFlinger fixes, rebased per ROM | all Lineage-based branches | Shinkai 1416 + Lunaris 3.14 built ✅; lineage-24.0/pixelos/infinityx-17 apply-checked only |
 | Boost charging Settings switch (patch `packages/apps/Settings/0002`) | all branches | Shinkai + Lunaris built ✅ |
 | `apply-frameworks.sh` now also patches frameworks/native (it skipped it on 4 branches) | lineage-24.0, pixelos, infinityx-17, lunaris | Lunaris built ✅ |

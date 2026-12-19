@@ -38,4 +38,11 @@
         <item>0</item>
         <item>0</item>
     </integer-array>
+
+    <!-- Gestures: AOSPA's KeyHandler and PowerManagerService. The touch IC reports a
+         double tap as KEY_WAKEUP (scan code 143); without a key code PowerManagerService
+         never sends Feature::DOUBLE_TAP to vendor.aospa.power, so the touch IC's double
+         tap mode stayed off. Default: wake the device. -->
+    <integer name="config_doubleTapKeyCode">143</integer>
+    <integer name="config_doubleTapDefault">1</integer>
 </resources>

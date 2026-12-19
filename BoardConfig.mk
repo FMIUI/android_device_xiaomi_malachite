@@ -277,3 +277,6 @@ endif
 
 # AOSPA: framework matrix entries for HALs only Lineage's matrix lists
 DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += $(DEVICE_PATH)/configs/vintf/framework_compatibility_matrix_aospa.xml
+
+# Power (PenguinOS): double tap to wake through vendor.aospa.power
+TARGET_POWER_FEATURE_EXT_LIB := //$(DEVICE_PATH):libpowerfeature-ext-xiaomi

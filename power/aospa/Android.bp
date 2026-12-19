@@ -1,0 +1,11 @@
+cc_library_static {
+    name: "libpowerfeature-ext-xiaomi",
+    vendor: true,
+    srcs: [
+        "power-feature.cpp",
+    ],
+    shared_libs: [
+        "libbase",
+        "vendor.aospa.power-V1-ndk",
+    ],
+}

@@ -13,7 +13,12 @@ Every ROM has its own branch, and every branch has its own local manifest. All p
 
 `lineage-24.0` is the shared Android 17 base. It is not a separate ROM: it builds the Shinkai product. Build Shinkai from `shinkai`.
 
-Vendor tree: Shinkai uses vendor branch `shinkai`; every other A17 ROM uses `lineage-24.0`. The only difference is stock's IDisplayService library, which Shinkai builds from source. Lunaris uses vendor `lineage-23.2`.
+Vendor tree, by whether the ROM builds `android.frameworks.displayservice@1.0` from source:
+- **`shinkai`** (no stock IDisplayService library): Shinkai (its patches restore it) and Penguin OS (CLO keeps it).
+- **`lineage-24.0`** (with stock's copy, renamed to `lineage.*`): PixelOS (AOSP 17) and Infinity X (LineageOS 24), whose frameworks no longer have it.
+- **`lineage-23.2`**: Lunaris (Android 16).
+
+If a build fails with `partition is different ... android.frameworks.displayservice@1.0`, the ROM has the source: use vendor `shinkai`. If it fails with `depends on undefined module "android.frameworks.displayservice@1.0"`, it doesn't: use `lineage-24.0`.
 
 ---
 
@@ -180,7 +185,7 @@ m bacon 2>&1 | tee build.log
 | hardware_mediatek merged with LineageOS updates; the `libladder` stub sits in the `libaedv` namespace | all A17 ROMs | Shinkai check build ✅ |
 | sepolicy_vndr merged; NFC labels now come from it and the device tree no longer has them | all A17 ROMs | Shinkai check build ✅ |
 | vendor: stock libladder dropped; bluetooth.audio and netdagent renamed `_stock`; face unlock added | all A17 ROMs | Shinkai check build ✅ |
-| vendor `lineage-24.0`: stock IDisplayService client added (non-Shinkai ROMs) | Penguin, PixelOS, Infinity X | Penguin build running now |
+| vendor `lineage-24.0`: stock IDisplayService client added (PixelOS, Infinity X); Penguin moved to vendor `shinkai` after its first build failed on it | Penguin, PixelOS, Infinity X | Penguin rebuild running |
 | manifests switched from malachite-project to FMIUI | all | Penguin build running now |
 | `infinityx.xml` now also syncs the device tree; new `pixelos.xml` | Infinity X, PixelOS | not built yet |
 | Lunaris vendor: sRGB saturation and Dolby config only | Lunaris | not built yet |

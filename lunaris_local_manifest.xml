@@ -2,7 +2,6 @@
 <manifest>
   <remote name="lineageos-up" fetch="https://github.com/LineageOS/" />
   <remote name="fmiui" fetch="https://github.com/FMIUI/" />
-  <remote name="malachite-project" fetch="https://github.com/malachite-project/" />
 
   <!-- Device (your FMIUI fork) -->
   <remove-project path="device/xiaomi/malachite" optional="true" />
@@ -22,7 +21,7 @@
   <remove-project path="device/mediatek/sepolicy_vndr" optional="true" />
   <project path="device/mediatek/sepolicy_vndr" name="android_device_mediatek_sepolicy_vndr" remote="fmiui" revision="lunaris" />
   <remove-project path="vendor/mediatek/ims" optional="true" />
-  <project path="vendor/mediatek/ims" name="android_vendor_mediatek_ims" remote="malachite-project" revision="06c462f1dfc2bb62e70e1d827b14bb364dc97857" upstream="lineage-24.0" />
+  <project path="vendor/mediatek/ims" name="android_vendor_mediatek_ims" remote="fmiui" revision="06c462f1dfc2bb62e70e1d827b14bb364dc97857" upstream="lineage-24.0" />
 
   <!-- Haptics: FMIUI fork of LineageOS's QTI vibrator HAL (lineage-23.2 + max_ram_effect, click_ram_effect,
        set in device.mk); LineageOS's own ignores those settings -->

@@ -1,0 +1,120 @@
+From d632fc0b2f8437db851f0891e6825f901e0ac414 Mon Sep 17 00:00:00 2001
+From: Zoro <techbloogeratharv@gmail.com>
+Date: Sun, 20 Dec 2026 03:43:48 +0000
+Subject: [PATCH] SystemUI: doze: show AOD when plugged in while dozing with
+ AOD on charge
+
+With "always on display while charging", PowerManagerService keeps the
+device dozing when it is plugged in and leaves AOD to SystemUI, but the
+doze state (DOZE or DOZE_AOD) was only chosen when dozing started.
+Plugging in with the screen off left it black until the screen was
+turned on and off again. Choose again on ACTION_POWER_CONNECTED and
+ACTION_POWER_DISCONNECTED while dozing.
+---
+ .../android/systemui/doze/DozeSuppressor.java | 51 ++++++++++++++++++-
+ 1 file changed, 50 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/doze/DozeSuppressor.java b/packages/SystemUI/src/com/android/systemui/doze/DozeSuppressor.java
+index ce5f88712..a88eab24e 100644
+--- a/packages/SystemUI/src/com/android/systemui/doze/DozeSuppressor.java
++++ b/packages/SystemUI/src/com/android/systemui/doze/DozeSuppressor.java
+@@ -16,10 +16,15 @@
+ 
+ package com.android.systemui.doze;
+ 
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
+ import android.hardware.display.AmbientDisplayConfiguration;
+ import android.os.PowerManager;
+ import android.text.TextUtils;
+ 
++import com.android.systemui.broadcast.BroadcastDispatcher;
+ import com.android.systemui.doze.dagger.DozeScope;
+ import com.android.systemui.settings.UserTracker;
+ import com.android.systemui.statusbar.phone.BiometricUnlockController;
+@@ -53,6 +58,8 @@ public class DozeSuppressor implements DozeMachine.Part {
+     private final DozeLog mDozeLog;
+     private final Lazy<BiometricUnlockController> mBiometricUnlockControllerLazy;
+     private final UserTracker mUserTracker;
++    private final BroadcastDispatcher mBroadcastDispatcher;
++    private boolean mPowerReceiverRegistered;
+ 
+     @Inject
+     public DozeSuppressor(
+@@ -60,12 +67,14 @@ public class DozeSuppressor implements DozeMachine.Part {
+             AmbientDisplayConfiguration config,
+             DozeLog dozeLog,
+             Lazy<BiometricUnlockController> biometricUnlockControllerLazy,
+-            UserTracker userTracker) {
++            UserTracker userTracker,
++            BroadcastDispatcher broadcastDispatcher) {
+         mDozeHost = dozeHost;
+         mConfig = config;
+         mDozeLog = dozeLog;
+         mBiometricUnlockControllerLazy = biometricUnlockControllerLazy;
+         mUserTracker = userTracker;
++        mBroadcastDispatcher = broadcastDispatcher;
+     }
+ 
+     @Override
+@@ -78,6 +87,7 @@ public class DozeSuppressor implements DozeMachine.Part {
+         switch (newState) {
+             case INITIALIZED:
+                 mDozeHost.addCallback(mHostCallback);
++                registerPowerReceiver();
+                 checkShouldImmediatelyEndDoze();
+                 break;
+             case FINISH:
+@@ -90,8 +100,47 @@ public class DozeSuppressor implements DozeMachine.Part {
+     @Override
+     public void destroy() {
+         mDozeHost.removeCallback(mHostCallback);
++        if (mPowerReceiverRegistered) {
++            mBroadcastDispatcher.unregisterReceiver(mPowerReceiver);
++            mPowerReceiverRegistered = false;
++        }
++    }
++
++    private void registerPowerReceiver() {
++        if (mPowerReceiverRegistered) return;
++        final IntentFilter filter = new IntentFilter();
++        filter.addAction(Intent.ACTION_POWER_CONNECTED);
++        filter.addAction(Intent.ACTION_POWER_DISCONNECTED);
++        mBroadcastDispatcher.registerReceiver(mPowerReceiver, filter);
++        mPowerReceiverRegistered = true;
+     }
+ 
++    /**
++     * "Always on display while charging": PowerManagerService keeps the device dozing when
++     * it is plugged in and leaves AOD to SystemUI, but the doze state (DOZE or DOZE_AOD) was
++     * only chosen when dozing started, so plugging in with the screen off left it black
++     * until the screen was turned on and off again. Choose again when the plug changes.
++     */
++    private final BroadcastReceiver mPowerReceiver = new BroadcastReceiver() {
++        @Override
++        public void onReceive(Context context, Intent intent) {
++            if (mMachine == null) return;
++            final int user = mUserTracker.getUserId();
++            if (!mConfig.alwaysOnChargingEnabledSetting(user)
++                    || mConfig.alwaysOnEnabledSetting(user)) {
++                return;
++            }
++            final boolean plugged = Intent.ACTION_POWER_CONNECTED.equals(intent.getAction());
++            final DozeMachine.State state = mMachine.getState();
++            if (plugged && state == DozeMachine.State.DOZE
++                    && !mDozeHost.isAlwaysOnSuppressed() && !mDozeHost.isPowerSaveActive()) {
++                mMachine.requestState(DozeMachine.State.DOZE_AOD);
++            } else if (!plugged && state == DozeMachine.State.DOZE_AOD) {
++                mMachine.requestState(DozeMachine.State.DOZE);
++            }
++        }
++    };
++
+     private void checkShouldImmediatelyEndDoze() {
+         String reason = null;
+         if (!mDozeHost.isProvisioned()) {
+-- 
+2.43.0
+

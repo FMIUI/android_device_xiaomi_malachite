@@ -324,6 +324,9 @@ ro.soc.model=MT6878
 
 # Power
 vendor.powerhal.disp.idle_support=false
+# Shorten PowerHAL INTERACTION boost from the 1400 ms compiled default
+# (650 ms effective with the default 650 ms offset).
+vendor.powerhal.interaction.min=500
 
 # LMK
 ro.lmk.kill_heaviest_task=true

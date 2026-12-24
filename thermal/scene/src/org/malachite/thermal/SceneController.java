@@ -73,6 +73,9 @@ final class SceneController {
     private final int[] mValues;
     private final int mForeground, mScreen, mCall;
     private int mWritten = -1;
+    private final Object mForegroundLock = new Object();
+    private boolean mForegroundPending;
+    private final Runnable mUpdateForeground = this::updateForeground;
 
     SceneController(Context context) throws Exception {
         mContext = context;
@@ -130,7 +133,7 @@ final class SceneController {
             ActivityTaskManager.getService().registerTaskStackListener(new TaskStackListener() {
                 @Override
                 public void onTaskStackChanged() {
-                    mHandler.post(SceneController.this::updateForeground);
+                    scheduleForegroundUpdate();
                 }
             });
         } catch (Exception e) {
@@ -166,7 +169,18 @@ final class SceneController {
         apply();
     }
 
+    private void scheduleForegroundUpdate() {
+        synchronized (mForegroundLock) {
+            if (mForegroundPending) return;
+            mForegroundPending = true;
+        }
+        mHandler.post(mUpdateForeground);
+    }
+
     private void updateForeground() {
+        synchronized (mForegroundLock) {
+            mForegroundPending = false;
+        }
         String pkg = null;
         try {
             ActivityTaskManager.RootTaskInfo info =

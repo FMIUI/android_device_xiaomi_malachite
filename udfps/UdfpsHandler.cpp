@@ -172,8 +172,10 @@ static void aodBrightnessLoop() {
             auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                                    std::chrono::steady_clock::now() - pendingSince)
                                    .count();
+            // Wait 200 ms if the deadline passed while the panel was outside 30 Hz AOD mode,
+            // preserving pendingSince so we recover silently without spinning.
             timeoutMs = elapsed >= AOD_BRIGHTNESS_DEBOUNCE_MS
-                                ? 0
+                                ? 200
                                 : (int)(AOD_BRIGHTNESS_DEBOUNCE_MS - elapsed);
         }
         int rc = poll(&pfd, 1, timeoutMs);

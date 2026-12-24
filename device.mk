@@ -27,6 +27,11 @@ PRODUCT_CHARACTERISTICS := nosdcard
 # Shipping API level
 PRODUCT_SHIPPING_API_LEVEL := 34
 
+# DisplayFeature registers on vndservicemanager, which is only built by default
+# for shipping API 29 and older
+PRODUCT_PACKAGES += \
+    vndservicemanager
+
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \
     $(DEVICE_PATH) \

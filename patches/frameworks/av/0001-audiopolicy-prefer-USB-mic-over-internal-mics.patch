@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zoro <techbloogeratharv@gmail.com>
+Date: Thu, 24 Dec 2026 11:40:00 +0000
+Subject: [PATCH] audiopolicy: prefer USB mic over internal mics for speaker
+ calls and camcorder
+
+Put AUDIO_DEVICE_IN_USB_HEADSET and AUDIO_DEVICE_IN_USB_DEVICE ahead of
+the built-in mics for AUDIO_DEVICE_OUT_SPEAKER communication and
+AUDIO_SOURCE_CAMCORDER.
+---
+diff --git a/services/audiopolicy/enginedefault/src/Engine.cpp b/services/audiopolicy/enginedefault/src/Engine.cpp
+index 53cc9eb..9db25da 100644
+--- a/services/audiopolicy/enginedefault/src/Engine.cpp
++++ b/services/audiopolicy/enginedefault/src/Engine.cpp
+@@ -656,8 +656,8 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+         switch (commDeviceType) {
+         case AUDIO_DEVICE_OUT_SPEAKER:
+             device = availableDevices.getFirstExistingDevice({
+-                    AUDIO_DEVICE_IN_BACK_MIC, AUDIO_DEVICE_IN_BUILTIN_MIC,
+-                    AUDIO_DEVICE_IN_USB_DEVICE, AUDIO_DEVICE_IN_USB_HEADSET});
++                    AUDIO_DEVICE_IN_USB_HEADSET, AUDIO_DEVICE_IN_USB_DEVICE,
++                    AUDIO_DEVICE_IN_BACK_MIC, AUDIO_DEVICE_IN_BUILTIN_MIC});
+             break;
+         case AUDIO_DEVICE_OUT_BLE_HEADSET:
+             device = availableDevices.getDevice(
+@@ -712,10 +712,10 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+                 AUDIO_DEVICE_IN_BUILTIN_MIC});
+         break;
+     case AUDIO_SOURCE_CAMCORDER:
+-        // For a device without built-in mic, adding usb device
++        // Prefer an attached USB mic over the internal mics for video recording.
+         device = availableDevices.getFirstExistingDevice({
+-                AUDIO_DEVICE_IN_BACK_MIC, AUDIO_DEVICE_IN_BUILTIN_MIC,
+-                AUDIO_DEVICE_IN_USB_DEVICE});
++                AUDIO_DEVICE_IN_USB_HEADSET, AUDIO_DEVICE_IN_USB_DEVICE,
++                AUDIO_DEVICE_IN_BACK_MIC, AUDIO_DEVICE_IN_BUILTIN_MIC});
+         break;
+     case AUDIO_SOURCE_VOICE_DOWNLINK:
+     case AUDIO_SOURCE_VOICE_CALL:
+-- 
+2.43.0

@@ -128,6 +128,9 @@ static disp_event_resp* parseDispEvent(int fd) {
 // 255, which is far below or far above this on every backlight scale up to 16383.
 #define AOD_HIGH_BACKLIGHT_MIN 100
 #define AOD_FPS 30
+// Require a new AOD brightness level to stay stable this long before switching
+// between LBM (~5 nit) and HBM (~60 nit), preventing flicker when picked up.
+#define AOD_BRIGHTNESS_DEBOUNCE_MS 1500
 
 static int readDynamicFps() {
     std::string content;
@@ -154,13 +157,26 @@ static void aodBrightnessLoop() {
     int power = -1;
     int backlight = -1;
     int applied = -1;
+    int pending = -1;
+    std::chrono::steady_clock::time_point pendingSince;
     int retries = 0;
     struct pollfd pfd = {.fd = fd.get(), .events = POLLIN, .revents = 0};
     while (true) {
         bool doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
-        // The panel switches to 30 Hz shortly after it enters doze and nothing reports
-        // it, so check again for a few seconds.
-        int rc = poll(&pfd, 1, doze && applied < 0 && retries > 0 ? 200 : -1);
+        int timeoutMs = -1;
+        if (doze && applied < 0 && retries > 0) {
+            // The panel switches to 30 Hz shortly after it enters doze and nothing reports
+            // it, so check again for a few seconds.
+            timeoutMs = 200;
+        } else if (doze && pending >= 0) {
+            auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now() - pendingSince)
+                                   .count();
+            timeoutMs = elapsed >= AOD_BRIGHTNESS_DEBOUNCE_MS
+                                ? 0
+                                : (int)(AOD_BRIGHTNESS_DEBOUNCE_MS - elapsed);
+        }
+        int rc = poll(&pfd, 1, timeoutMs);
         if (rc < 0) {
             continue;
         }
@@ -174,13 +190,21 @@ static void aodBrightnessLoop() {
             int value;
             memcpy(&value, ev->data, sizeof(value));
             if (ev->base.type == MI_DISP_EVENT_POWER) {
+                bool wasDoze = doze;
                 power = value;
-                applied = -1;
-                retries = 25;
+                doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
+                if (!doze) {
+                    applied = -1;
+                    pending = -1;
+                } else if (!wasDoze) {
+                    applied = -1;
+                    pending = -1;
+                    retries = 25;
+                }
             } else if (ev->base.type == MI_DISP_EVENT_BACKLIGHT) {
                 backlight = value;
             }
-        } else if (retries > 0) {
+        } else if (applied < 0 && retries > 0) {
             retries--;
         }
 
@@ -192,8 +216,22 @@ static void aodBrightnessLoop() {
         }
         int want = backlight >= AOD_HIGH_BACKLIGHT_MIN ? DOZE_BRIGHTNESS_HBM : DOZE_BRIGHTNESS_LBM;
         if (want == applied) {
+            pending = -1;
             continue;
         }
+        if (applied >= 0) {
+            auto now = std::chrono::steady_clock::now();
+            if (pending != want) {
+                pending = want;
+                pendingSince = now;
+                continue;
+            }
+            if (std::chrono::duration_cast<std::chrono::milliseconds>(now - pendingSince).count() <
+                AOD_BRIGHTNESS_DEBOUNCE_MS) {
+                continue;
+            }
+        }
+        pending = -1;
         disp_doze_brightness_req req;
         req.base.flag = 0;
         req.base.disp_id = MI_DISP_PRIMARY;
@@ -417,8 +455,16 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
 
     void onFingerUp() {
         LOG(DEBUG) << __func__;
-        // Ensure touchscreen is aware of the press state, ideally this is not needed
-        setFingerDown(false);
+        // While an operation is active on Goodix, keep Touch_Fod_Enable armed after release
+        // so a delayed onFingerUp() cannot wipe vendorCode 21 ("waiting for finger") and leave
+        // the sensor dead after a failed match.
+        {
+            std::lock_guard<std::mutex> lock(fodLock_);
+            if (isFpcFod || !operationActive_) {
+                fodRequested_ = false;
+                applyTouchFodLocked();
+            }
+        }
         onFrameworkRelease();
     }
 
@@ -486,6 +532,12 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             LOG(INFO) << "Low light match failed, using full brightness";
         }
         lowLightFailed_ = true;
+        // Re-arm FOD if the finger already lifted so a missed/reordered vendorCode 21
+        // never leaves Touch_Fod_Enable stuck off during an active authentication.
+        if (!isFpcFod && operationActive_ && !touchPressed_ && !framePressed_ && !fodRequested_) {
+            fodRequested_ = true;
+            applyTouchFodLocked();
+        }
     }
 
     void cancel() {
@@ -710,6 +762,10 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             }
             framePressed_ = false;
             setLocalHbm(false);
+            if (!isFpcFod && operationActive_ && !fodRequested_) {
+                fodRequested_ = true;
+                applyTouchFodLocked();
+            }
         }
         notifyReleased("touch");
     }
@@ -722,10 +778,16 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             framePressed_ = false;
             touchPressed_ = false;
             lightPending_ = false;
+            if (wasDown) {
+                setLocalHbm(false);
+            }
+            if (!isFpcFod && operationActive_ && !fodRequested_) {
+                fodRequested_ = true;
+                applyTouchFodLocked();
+            }
             if (!wasDown) {
                 return;
             }
-            setLocalHbm(false);
         }
         notifyReleased("framework");
     }

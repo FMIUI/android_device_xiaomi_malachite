@@ -1,21 +1,21 @@
-From 79c7004c269a5731f0ce911043a2686bc6fef4dd Mon Sep 17 00:00:00 2001
+From 399c94b9525cd3eb4c18ffb63b3bbfc74837b4d5 Mon Sep 17 00:00:00 2001
 From: Zoro <techbloogeratharv@gmail.com>
-Date: Fri, 25 Dec 2026 08:58:08 +0000
+Date: Fri, 25 Dec 2026 13:36:00 +0000
 Subject: [PATCH] audiopolicy: prefer USB mic over internal mics for speaker
  calls and camcorder
 
 ---
- .../audiopolicy/enginedefault/src/Engine.cpp  | 37 ++++++++++++++++---
- 1 file changed, 31 insertions(+), 6 deletions(-)
+ .../audiopolicy/enginedefault/src/Engine.cpp  | 36 ++++++++++++++++---
+ 1 file changed, 31 insertions(+), 5 deletions(-)
 
 diff --git a/services/audiopolicy/enginedefault/src/Engine.cpp b/services/audiopolicy/enginedefault/src/Engine.cpp
-index 25c223b..8fc420c 100644
+index 15f0e0b..6ed7091 100644
 --- a/services/audiopolicy/enginedefault/src/Engine.cpp
 +++ b/services/audiopolicy/enginedefault/src/Engine.cpp
-@@ -639,6 +639,20 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
-             }
-         }
+@@ -700,6 +700,20 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+         if (device != nullptr) break;
  
+ // QTI_END: 2023-09-28: Audio: audiopolicy: Add check to route AUDIO_DEVICE_IN_IP device
 +        // Prefer an attached USB mic over earbud/headset and internal mics for VoIP calls
 +        // and for cellular calls using a USB output device. Do not force a mic-only USB
 +        // device onto OUT_TELEPHONY_TX in MODE_IN_CALL: the closed MTK audio HAL ignores
@@ -33,7 +33,7 @@ index 25c223b..8fc420c 100644
          if (audio_is_bluetooth_out_sco_device(commDeviceType)) {
              // if SCO device is requested but no SCO device is available, fall back to default case
              device = availableDevices.getDevice(
-@@ -649,9 +663,14 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+@@ -710,9 +724,14 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
          }
          switch (commDeviceType) {
          case AUDIO_DEVICE_OUT_SPEAKER:
@@ -51,7 +51,7 @@ index 25c223b..8fc420c 100644
              break;
          case AUDIO_DEVICE_OUT_BLE_HEARING_AID:
              device = availableDevices.getDevice(
-@@ -667,6 +686,12 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+@@ -728,6 +747,12 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
                      __func__);
              FALLTHROUGH_INTENDED;
          default:    // FORCE_NONE
@@ -64,11 +64,10 @@ index 25c223b..8fc420c 100644
              device = availableDevices.getFirstExistingDevice({
                      AUDIO_DEVICE_IN_WIRED_HEADSET, AUDIO_DEVICE_IN_USB_HEADSET,
                      AUDIO_DEVICE_IN_USB_DEVICE, AUDIO_DEVICE_IN_BLUETOOTH_BLE,
-@@ -710,10 +735,10 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
-                 AUDIO_DEVICE_IN_BUILTIN_MIC});
-         break;
-     case AUDIO_SOURCE_CAMCORDER:
--        // For a device without built-in mic, adding usb device
+@@ -788,9 +813,10 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+         if (device != nullptr) break;
+ 
+ // QTI_END: 2023-09-28: Audio: audiopolicy: Add check to route AUDIO_DEVICE_IN_IP device
 +        // Prefer an attached USB mic over the internal mics for video recording.
          device = availableDevices.getFirstExistingDevice({
 -                AUDIO_DEVICE_IN_BACK_MIC, AUDIO_DEVICE_IN_BUILTIN_MIC,

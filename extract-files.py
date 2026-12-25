@@ -152,7 +152,8 @@ blob_fixups: blob_fixups_user_type = {
         .replace_needed('libultrahdr.so', 'libultrahdr_malachite.so'),
 
 
-    ('vendor/lib64/hw/vendor.mediatek.hardware.pq_aidl-impl.so',
+    ('odm/lib64/hw/displayfeature.default.so',
+     'vendor/lib64/hw/vendor.mediatek.hardware.pq_aidl-impl.so',
      'vendor/lib64/libpqxmlflagparser.so',
      'vendor/lib64/libpqxmlparser.so',
      'vendor/lib64/librt_extamp_intf.so',

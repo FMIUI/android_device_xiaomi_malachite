@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="advanced_settings_title">Advanced settings</string>
+    <string name="advanced_settings_summary">Colour gamut, RGB, HSV, contrast and gamma</string>
+    <string name="hal_unavailable">DisplayFeature service unavailable</string>
+
+    <string name="category_colour_gamut">Colour gamut</string>
+    <string name="gamut_p3_title">P3</string>
+    <string name="gamut_p3_summary">Display all screen content in P3 colour gamut</string>
+    <string name="gamut_srgb_title">sRGB</string>
+    <string name="gamut_srgb_summary">Display all screen content in sRGB colour gamut</string>
+
+    <string name="category_rgb">RGB colour space</string>
+    <string name="label_r">R</string>
+    <string name="label_g">G</string>
+    <string name="label_b">B</string>
+
+    <string name="category_hsv">HSV colour space</string>
+    <string name="label_hue">Hue</string>
+    <string name="label_saturation">Saturation</string>
+    <string name="label_value">Value</string>
+
+    <string name="category_other">Other</string>
+    <string name="label_contrast">Contrast</string>
+    <string name="label_gamma">Gamma</string>
+
+    <string name="discard_changes">Discard changes</string>
+</resources>

@@ -1,3 +1,7 @@
 ro.product.property_source_order=odm,product,vendor,system_ext,system
 import /odm/etc/boardid/${ro.boot.board_id}.prop
 import /odm/etc/boardid/${ro.boot.board_id}_${ro.boot.countrycode_region}.prop
+
+# Match stock HOS4 odm/etc/build.prop so PQ AIDL stays enabled even when only odm.img is swapped.
+ro.vendor.mtk.pq.aidl=true
+ro.vendor.mtk.pq.odm=true

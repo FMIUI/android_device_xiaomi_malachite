@@ -5,6 +5,8 @@
 
 package org.malachite.color;
 
+import android.content.Context;
+import android.hardware.display.ColorDisplayManager;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
@@ -68,7 +70,19 @@ final class DisplayFeatureClient {
 
     static final int GAMUT_DEFAULT = GAMUT_P3;
 
+    // AOSP color modes matching FrameworkResOverlayMalachite config_availableColorModes.
+    // Replaces HyperOS DisplayFeatureManagerService callback 30000 -> SurfaceFlinger 0x792f.
+    // Note: 0x10d (269) is excluded because it produces a faint red tint without mi_sf.
+    private static final int AOSP_MODE_P3 = 258;   // 0x102 smart_MC (stock default)
+    private static final int AOSP_MODE_SRGB = 267; // 0x10b expert_srgb
+
+    private final ColorDisplayManager mColorDisplayManager;
     private IBinder mService;
+
+    DisplayFeatureClient(Context context) {
+        mColorDisplayManager = context != null
+                ? context.getSystemService(ColorDisplayManager.class) : null;
+    }
 
     boolean isAvailable() {
         return getService() != null;
@@ -83,6 +97,9 @@ final class DisplayFeatureClient {
     }
 
     synchronized boolean setExpert(int cookie, int value) {
+        if (cookie == COOKIE_GAMUT) {
+            applyAospColorMode(value == GAMUT_SRGB ? AOSP_MODE_SRGB : AOSP_MODE_P3);
+        }
         IBinder binder = getService();
         if (binder == null) {
             Log.w(TAG, "DisplayFeature AIDL service not found: " + SERVICE_NAME);
@@ -114,7 +131,21 @@ final class DisplayFeatureClient {
     }
 
     boolean restoreDefaults() {
+        applyAospColorMode(AOSP_MODE_P3);
         return setExpert(COOKIE_RESTORE, 0);
+    }
+
+    private void applyAospColorMode(int mode) {
+        if (mColorDisplayManager == null) {
+            return;
+        }
+        try {
+            if (mColorDisplayManager.getColorMode() != mode) {
+                mColorDisplayManager.setColorMode(mode);
+            }
+        } catch (IllegalArgumentException | SecurityException e) {
+            Log.w(TAG, "setColorMode(" + mode + ") skipped", e);
+        }
     }
 
     void applyAll(ColorPrefs prefs) {

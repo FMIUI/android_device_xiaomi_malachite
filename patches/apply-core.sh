@@ -80,7 +80,7 @@ fi
 # repo sync drops them with the rest of a project's local commits, and the next build puts them
 # back. A patch that no longer applies stops the build (see BoardConfig.mk).
 if [ -f vendor/aospa/target/product/aospa-target.mk ]; then
-  for T in frameworks/native frameworks/base packages/apps/PenguinSystemUI packages/apps/Settings system/vold system/sepolicy; do
+  for T in frameworks/av frameworks/native frameworks/base packages/apps/PenguinSystemUI packages/apps/Settings system/vold system/sepolicy; do
     [ -e "$T/.git" ] || continue
     for F in "$D/$T"/*.patch; do
       [ -f "$F" ] || continue

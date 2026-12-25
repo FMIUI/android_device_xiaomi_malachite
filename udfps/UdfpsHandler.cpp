@@ -249,68 +249,6 @@ static void aodBrightnessLoop() {
     }
 }
 
-// Double tap to wake in AOD. Stock blanks the panel when AOD starts, so the touch driver
-// suspends into its gesture mode, and the panel then drops to 30 Hz by itself. Here AOD
-// is a mode switch to 30 Hz (config_dozeRefreshRate) with no blank, so the touch IC stays
-// in its normal mode and reports no double tap. Suspend it into the gesture mode while
-// the panel dozes at AOD_FPS, as stock's blank does, and resume it when that ends.
-// Touch_Power_Status 0 queues the driver's suspend work, 1 its resume work.
-static void aodTouchSleepLoop() {
-    android::base::unique_fd fd(open(DISP_FEATURE_PATH, O_RDWR));
-    android::base::unique_fd touch(open(TOUCH_DEV_PATH, O_RDWR));
-    if (fd < 0 || touch < 0) {
-        LOG(ERROR) << "AOD touch sleep: failed to open the display or touch device";
-        return;
-    }
-    disp_event_req req;
-    req.base.flag = 0;
-    req.base.disp_id = MI_DISP_PRIMARY;
-    req.type = MI_DISP_EVENT_POWER;
-    ioctl(fd.get(), MI_DISP_IOCTL_REGISTER_EVENT, &req);
-
-    int power = -1;
-    bool asleep = false;
-    struct pollfd pfd = {.fd = fd.get(), .events = POLLIN, .revents = 0};
-    while (true) {
-        bool doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
-        // Nothing reports the switch to 30 Hz, so check while dozing.
-        int rc = poll(&pfd, 1, doze ? 200 : -1);
-        if (rc < 0) {
-            continue;
-        }
-        if (rc > 0) {
-            char buf[256];
-            ssize_t size = read(fd.get(), buf, sizeof(buf));
-            if (size < (ssize_t)(sizeof(disp_event) + sizeof(int))) {
-                continue;
-            }
-            disp_event_resp* ev = (disp_event_resp*)buf;
-            if (ev->base.type != MI_DISP_EVENT_POWER) {
-                continue;
-            }
-            memcpy(&power, ev->data, sizeof(power));
-            doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
-        }
-        if (!doze && power != MI_DISP_POWER_ON) {
-            // Screen off: the driver's own blank suspend handles the touch IC from here,
-            // and it resumes it itself when the screen comes back on.
-            asleep = false;
-            continue;
-        }
-        bool want = doze && readDynamicFps() == AOD_FPS;
-        if (want == asleep) {
-            continue;
-        }
-        int arg[MAX_BUF_SIZE] = {TOUCH_ID, Touch_Power_Status, want ? 0 : 1};
-        if (ioctl(touch.get(), TOUCH_IOC_SET_CUR_VALUE, &arg) < 0) {
-            PLOG(ERROR) << "AOD touch sleep: failed to set " << (want ? "suspend" : "resume");
-        } else {
-            LOG(INFO) << "AOD touch " << (want ? "suspended (gesture mode)" : "resumed");
-        }
-        asleep = want;
-    }
-}
-
 }  // anonymous namespace
 
 class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
@@ -320,10 +258,10 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         // The panel's 30 Hz AOD mode ignores the backlight and runs at its AOD high
         // level unless it is told which AOD level to use, as stock does.
         std::thread([]() { aodBrightnessLoop(); }).detach();
-        // Double tap to wake in AOD, see aodTouchSleepLoop().
-        std::thread([]() { aodTouchSleepLoop(); }).detach();
         touch_fd_ = android::base::unique_fd(open(TOUCH_DEV_PATH, O_RDWR));
         disp_fd_ = android::base::unique_fd(open(DISP_FEATURE_PATH, O_RDWR));
+        // Double tap to wake in AOD, see aodTouchSleepLoop().
+        std::thread([this]() { aodTouchSleepLoop(); }).detach();
 
         std::string fpVendor = android::base::GetProperty("persist.vendor.sys.fp.vendor", "none");
         LOG(DEBUG) << __func__ << "fingerprint vendor is: " << fpVendor;
@@ -474,6 +412,9 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         LOG(DEBUG) << __func__ << " result: " << result << " vendorCode: " << vendorCode;
         switch (static_cast<AcquiredInfo>(result)) {
             case AcquiredInfo::GOOD:
+                // Auth succeeded; onOperationFinished() follows. Safe to disarm FOD now.
+                setFodStatus(FOD_STATUS_OFF);
+                break;
             case AcquiredInfo::PARTIAL:
             case AcquiredInfo::INSUFFICIENT:
             case AcquiredInfo::SENSOR_DIRTY:
@@ -483,8 +424,19 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             case AcquiredInfo::TOO_BRIGHT:
             case AcquiredInfo::IMMOBILE:
             case AcquiredInfo::LIFT_TOO_SOON:
-                // Request to disable HBM already, even if the finger is still pressed
-                setFodStatus(FOD_STATUS_OFF);
+                // Turn off the HBM spot right away, even if the finger is still pressed.
+                // On Goodix, keep Touch_Fod_Enable armed for non-GOOD results so a missed
+                // vendorCode 21 after release never leaves AOD fingerprint dead.
+                if (isFpcFod) {
+                    setFodStatus(FOD_STATUS_OFF);
+                } else {
+                    std::lock_guard<std::mutex> lock(fodLock_);
+                    lightPending_ = false;
+                    setLocalHbm(false);
+                }
+                break;
+            default:
+                break;
         }
 
         /* vendorCode for goodix_fod devices:
@@ -586,6 +538,9 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         LOG(DEBUG) << __func__ << " off: " << off;
         std::lock_guard<std::mutex> lock(fodLock_);
         displayOff_ = off;
+        if (!isFpcFod && off && operationActive_ && !fodRequested_) {
+            fodRequested_ = true;
+        }
         applyTouchFodLocked();
     }
 
@@ -717,7 +672,15 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             // Its release is then never reported, so the white spot would stay lit
             // until the screen turns off. Only act on presses while FOD is armed.
             if (!fodEnabled_) {
-                return;
+                if (fromTouch && operationActive_) {
+                    LOG(INFO) << "FOD touch press while disabled (requested=" << fodRequested_
+                              << " displayOff=" << displayOff_ << " ignore=" << ignoreTouches_
+                              << " keyguard=" << keyguardOp_ << "), re-arming";
+                    fodRequested_ = true;
+                    applyTouchFodLocked();
+                } else {
+                    return;
+                }
             }
             // SystemUI always reports the release. The touch IC can lose it (see above),
             // so only its recent press means this finger was already reported.
@@ -902,6 +865,92 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
                   << lowLightBrightness_ << ")";
         while (true) {
             ALooper_pollOnce(-1, nullptr, nullptr, nullptr);
+        }
+    }
+
+    void reapplyTouchFodIfEnabled() {
+        std::lock_guard<std::mutex> lock(fodLock_);
+        if (!fodEnabled_ && (!isFpcFod && operationActive_ && displayOff_)) {
+            fodRequested_ = true;
+            fodEnabled_ = true;
+        }
+        if (fodEnabled_) {
+            int buf[MAX_BUF_SIZE] = {TOUCH_ID, Touch_Fod_Enable, 1};
+            ioctl(touch_fd_.get(), TOUCH_IOC_SET_CUR_VALUE, &buf);
+        }
+    }
+
+    // Double tap to wake in AOD. Stock blanks the panel when AOD starts, so the touch driver
+    // suspends into its gesture mode, and the panel then drops to 30 Hz by itself. Here AOD
+    // is a mode switch to 30 Hz (config_dozeRefreshRate) with no blank, so the touch IC stays
+    // in its normal mode and reports no double tap. Suspend it into the gesture mode while
+    // the panel dozes at AOD_FPS, as stock's blank does, and resume it when that ends.
+    // Touch_Power_Status 0 queues the driver's suspend work, 1 its resume work.
+    // Re-assert Touch_Fod_Enable after suspend/resume so the gesture transition never leaves
+    // AOD fingerprint disarmed.
+    void aodTouchSleepLoop() {
+        android::base::unique_fd fd(open(DISP_FEATURE_PATH, O_RDWR));
+        android::base::unique_fd touch(open(TOUCH_DEV_PATH, O_RDWR));
+        if (fd < 0 || touch < 0) {
+            LOG(ERROR) << "AOD touch sleep: failed to open the display or touch device";
+            return;
+        }
+        disp_event_req req;
+        req.base.flag = 0;
+        req.base.disp_id = MI_DISP_PRIMARY;
+        req.type = MI_DISP_EVENT_POWER;
+        ioctl(fd.get(), MI_DISP_IOCTL_REGISTER_EVENT, &req);
+
+        int power = -1;
+        bool asleep = false;
+        int reapplyCount = 0;
+        struct pollfd pfd = {.fd = fd.get(), .events = POLLIN, .revents = 0};
+        while (true) {
+            bool doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
+            // Nothing reports the switch to 30 Hz, so check while dozing.
+            int rc = poll(&pfd, 1, doze ? 200 : -1);
+            if (rc < 0) {
+                continue;
+            }
+            if (rc > 0) {
+                char buf[256];
+                ssize_t size = read(fd.get(), buf, sizeof(buf));
+                if (size < (ssize_t)(sizeof(disp_event) + sizeof(int))) {
+                    continue;
+                }
+                disp_event_resp* ev = (disp_event_resp*)buf;
+                if (ev->base.type != MI_DISP_EVENT_POWER) {
+                    continue;
+                }
+                memcpy(&power, ev->data, sizeof(power));
+                doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
+            }
+            if (!doze && power != MI_DISP_POWER_ON) {
+                // Screen off: the driver's own blank suspend handles the touch IC from here,
+                // and it resumes it itself when the screen comes back on.
+                asleep = false;
+                reapplyCount = 0;
+                continue;
+            }
+            bool want = doze && readDynamicFps() == AOD_FPS;
+            if (want == asleep) {
+                if (want && reapplyCount > 0) {
+                    reapplyCount--;
+                    reapplyTouchFodIfEnabled();
+                }
+                continue;
+            }
+            int arg[MAX_BUF_SIZE] = {TOUCH_ID, Touch_Power_Status, want ? 0 : 1};
+            if (ioctl(touch.get(), TOUCH_IOC_SET_CUR_VALUE, &arg) < 0) {
+                PLOG(ERROR) << "AOD touch sleep: failed to set " << (want ? "suspend" : "resume");
+            } else {
+                LOG(INFO) << "AOD touch " << (want ? "suspended (gesture mode)" : "resumed");
+            }
+            asleep = want;
+            // Re-assert Touch_Fod_Enable immediately and on the next two 200 ms ticks after
+            // entering gesture mode so the queued suspend work cannot drop it.
+            reapplyTouchFodIfEnabled();
+            reapplyCount = want ? 2 : 0;
         }
     }
 

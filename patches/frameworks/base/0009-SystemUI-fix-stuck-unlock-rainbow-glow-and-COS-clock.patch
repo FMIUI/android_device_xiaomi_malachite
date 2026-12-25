@@ -1,0 +1,313 @@
+From dfe00c2ff24459c722c131f5915d9e80b98dd4cc Mon Sep 17 00:00:00 2001
+From: Zoro <techbloogeratharv@gmail.com>
+Date: Fri, 25 Dec 2026 14:21:11 +0000
+Subject: [PATCH] SystemUI: fix stuck unlock rainbow glow and floating ColorOS
+ clock
+
+---
+ .../keyguard/ui/composable/AuthRippleScrim.kt | 90 +++++++++++--------
+ .../ui/composable/LockscreenContent.kt        | 21 ++---
+ .../FromLockscreenToGoneTransition.kt         |  1 +
+ .../ui/viewmodel/AuthRippleScrimViewModel.kt  | 70 +++++++++++----
+ 4 files changed, 117 insertions(+), 65 deletions(-)
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AuthRippleScrim.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AuthRippleScrim.kt
+index 1f1f432b5..21f38d45a 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AuthRippleScrim.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AuthRippleScrim.kt
+@@ -24,8 +24,10 @@ import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.drawBehind
+@@ -139,6 +141,7 @@ private fun WaterUnlockEffect(
+     modifier: Modifier = Modifier,
+ ) {
+     if (!viewModel.showUnlockRipple) return
++    val token = viewModel.unlockRippleToken
+     val origin = viewModel.unlockOrigin
+     val fullscreen = viewModel.waterFullscreen
+     val duration =
+@@ -147,33 +150,38 @@ private fun WaterUnlockEffect(
+         } else {
+             AuthRippleScrimViewModel.WATER_DURATION_MS
+         }
+-    AndroidView(
+-        factory = { context ->
+-            WaterRippleView(context).apply {
+-                addOnAttachStateChangeListener(
+-                    object : View.OnAttachStateChangeListener {
+-                        override fun onViewAttachedToWindow(v: View) {
+-                            removeOnAttachStateChangeListener(this)
+-                            playUnlock(
+-                                origin.x,
+-                                origin.y,
+-                                duration,
+-                                animation,
+-                                /* highFrameRate= */ false,
+-                                fullscreen,
+-                                { viewModel.finishShowingUnlockRipple() },
+-                                { viewModel.fallBackToDefaultUnlockAnimation() },
+-                            )
+-                        }
++    DisposableEffect(token) {
++        onDispose { viewModel.finishShowingUnlockRipple(token) }
++    }
++    key(token) {
++        AndroidView(
++            factory = { context ->
++                WaterRippleView(context).apply {
++                    addOnAttachStateChangeListener(
++                        object : View.OnAttachStateChangeListener {
++                            override fun onViewAttachedToWindow(v: View) {
++                                removeOnAttachStateChangeListener(this)
++                                playUnlock(
++                                    origin.x,
++                                    origin.y,
++                                    duration,
++                                    animation,
++                                    /* highFrameRate= */ false,
++                                    fullscreen,
++                                    { viewModel.finishShowingUnlockRipple(token) },
++                                    { viewModel.fallBackToDefaultUnlockAnimation() },
++                                )
++                            }
+ 
+-                        override fun onViewDetachedFromWindow(v: View) {}
+-                    }
+-                )
+-            }
+-        },
+-        modifier = modifier.fillMaxSize(),
+-        onRelease = { it.cancel() },
+-    )
++                            override fun onViewDetachedFromWindow(v: View) {}
++                        }
++                    )
++                }
++            },
++            modifier = modifier.fillMaxSize(),
++            onRelease = { it.cancel() },
++        )
++    }
+ }
+ 
+ /** A glow wave from the sensor across the screen, white or rainbow, for the length of its run. */
+@@ -184,19 +192,31 @@ private fun GlowUnlockEffect(
+     modifier: Modifier = Modifier,
+ ) {
+     val isEnabled = viewModel.showUnlockRipple
++    val token = viewModel.unlockRippleToken
+     val shader = remember { GlowRippleShader() }
+     val brush = remember(shader) { ShaderBrush(shader) }
+     val progress = remember { Animatable(0f) }
+-    LaunchedEffect(isEnabled) {
+-        if (!isEnabled) return@LaunchedEffect
+-        progress.snapTo(0f)
+-        progress.animateTo(
+-            1f,
+-            tween(durationMillis = GlowRippleShader.DURATION_MS.toInt(), easing = LinearEasing),
+-        )
+-        viewModel.finishShowingUnlockRipple()
++    DisposableEffect(isEnabled, token) {
++        onDispose {
++            if (isEnabled) viewModel.finishShowingUnlockRipple(token)
++        }
++    }
++    LaunchedEffect(isEnabled, token) {
++        if (!isEnabled) {
++            progress.snapTo(0f)
++            return@LaunchedEffect
++        }
++        try {
++            progress.snapTo(0f)
++            progress.animateTo(
++                1f,
++                tween(durationMillis = GlowRippleShader.DURATION_MS.toInt(), easing = LinearEasing),
++            )
++        } finally {
++            viewModel.finishShowingUnlockRipple(token)
++        }
+     }
+-    if (!isEnabled) return
++    if (!isEnabled || progress.value <= 0f || progress.value >= 1f) return
+     Box(
+         modifier.fillMaxSize().drawBehind {
+             val origin = viewModel.unlockOrigin
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
+index c65465c51..f439f975d 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
+@@ -335,24 +335,21 @@ class LockscreenContent(
+         player?.ArtGestures()
+         if (fluidClock) {
+             val dozing by clockInteractor.isDozing.collectAsStateWithLifecycle()
++            val clockAlpha = {
++                min(viewModel.alpha, contentAlphaAnimatable.value) *
++                    (1f - covered()) *
++                    (1f - LockscreenStack.clockCover) *
++                    (1f - (toGone() / LockscreenToGoneCosFadeEnd).coerceIn(0f, 1f)) *
++                    aodContent()
++            }
+             Box(Modifier.fillMaxSize().clockGlass(dozing)) {
+                 clockFace?.Overlay(
+-                    alpha = {
+-                        min(viewModel.alpha, contentAlphaAnimatable.value) *
+-                            (1f - covered()) *
+-                            (1f - LockscreenStack.clockCover) *
+-                            aodContent()
+-                    },
++                    alpha = clockAlpha,
+                     unlocking = toGone,
+                 )
+             }
+             clockFace?.Extras(
+-                alpha = {
+-                    min(viewModel.alpha, contentAlphaAnimatable.value) *
+-                        (1f - covered()) *
+-                        (1f - LockscreenStack.clockCover) *
+-                        aodContent()
+-                },
++                alpha = clockAlpha,
+                 unlocking = toGone,
+             )
+         }
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToGoneTransition.kt b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToGoneTransition.kt
+index d50d4c01c..46eefb84e 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToGoneTransition.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToGoneTransition.kt
+@@ -68,6 +68,7 @@ const val LockscreenToGoneCosFadeEnd = 0.33f
+ fun TransitionBuilder.lockscreenToGoneCosTransition() {
+     spec = tween(durationMillis = 450, easing = Easings.Emphasized)
+     fractionRange(end = LockscreenToGoneCosFadeEnd) {
++        fade(LockscreenElementKeys.Region.Upper)
+         fade(LockscreenElementKeys.Region.Lower)
+         fade(LockscreenElementKeys.LockIcon)
+         fade(LockscreenElementKeys.AmbientIndicationArea)
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AuthRippleScrimViewModel.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AuthRippleScrimViewModel.kt
+index 20f12bcdc..43f66c350 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AuthRippleScrimViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AuthRippleScrimViewModel.kt
+@@ -44,16 +44,20 @@ import com.android.systemui.surfaceeffects.core.ripple.RippleShader
+ import com.android.systemui.surfaceeffects.core.ripple.RippleShader.FadeParams
+ import dagger.assisted.AssistedFactory
+ import dagger.assisted.AssistedInject
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.combine
+ import kotlinx.coroutines.flow.filter
+ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.launch
+ 
+ class AuthRippleScrimViewModel
+ @AssistedInject
+ constructor(
+     @Main private val sysuiContext: Context,
+     private val authRippleInteractor: AuthRippleInteractor,
+-    keyguardInteractor: KeyguardInteractor,
++    private val keyguardInteractor: KeyguardInteractor,
+     private val notificationShadeWindowController: NotificationShadeWindowController,
+ ) : HydratedActivatable() {
+     private val color =
+@@ -108,6 +112,12 @@ constructor(
+     var showUnlockRipple: Boolean by mutableStateOf(false)
+         private set
+ 
++    /** Incremented on every unlock ripple start so effects always restart and clean up safely. */
++    var unlockRippleToken: Int by mutableStateOf(0)
++        private set
++
++    private var rippleTimeoutJob: Job? = null
++
+     val unlockRippleConfig: RippleAnimationConfig? by
+         combine(unlockRippleOrigin, color) { origin: PointF, color: Int ->
+                 RippleAnimationConfig(
+@@ -164,7 +174,10 @@ constructor(
+      * UI to report that an unlock ripple animation, which was started due to [showUnlockRipple]
+      * being `true`, has finished.
+      */
+-    fun finishShowingUnlockRipple() {
++    fun finishShowingUnlockRipple(token: Int? = null) {
++        if (token != null && token != unlockRippleToken) return
++        rippleTimeoutJob?.cancel()
++        rippleTimeoutJob = null
+         showUnlockRipple = false
+         authRippleInteractor.resetAdbTriggeredRipple()
+         notificationShadeWindowController.setForcePluginOpen(false, this)
+@@ -172,22 +185,42 @@ constructor(
+ 
+     override suspend fun onActivated() {
+         super.onActivated()
+-        authRippleInteractor.showUnlockRipple.collect {
+-            if (isRippleEnabled) {
+-                unlockAnimation = selectedUnlockAnimation
+-                waterFullscreen =
+-                    Settings.System.getIntForUser(
+-                        sysuiContext.contentResolver,
+-                        WATER_FULLSCREEN_SETTING,
+-                        0,
+-                        UserHandle.USER_CURRENT,
+-                    ) == 1
+-                // The ripple draws in the shade window, which hides as soon as the device unlocks:
+-                // keep it up until the animation finishes so it plays out over the unlocked screen.
+-                notificationShadeWindowController.setForcePluginOpen(true, this)
+-                showUnlockRipple = true
+-            } else {
+-                finishShowingUnlockRipple()
++        coroutineScope {
++            launch {
++                keyguardInteractor.isDozing.collect { isDozing ->
++                    if (isDozing && showUnlockRipple) {
++                        finishShowingUnlockRipple()
++                    }
++                }
++            }
++            launch {
++                authRippleInteractor.showUnlockRipple.collect {
++                    if (isRippleEnabled) {
++                        rippleTimeoutJob?.cancel()
++                        val token = ++unlockRippleToken
++                        unlockAnimation = selectedUnlockAnimation
++                        waterFullscreen =
++                            Settings.System.getIntForUser(
++                                sysuiContext.contentResolver,
++                                WATER_FULLSCREEN_SETTING,
++                                0,
++                                UserHandle.USER_CURRENT,
++                            ) == 1
++                        // The ripple draws in the shade window, which hides as soon as the device
++                        // unlocks: keep it up until the animation finishes so it plays out over the
++                        // unlocked screen.
++                        notificationShadeWindowController.setForcePluginOpen(true, this@AuthRippleScrimViewModel)
++                        showUnlockRipple = true
++                        // Watchdog so an interrupted/paused effect can never leave the shade window
++                        // forced open or a stale rainbow wave frozen over apps / QS.
++                        rippleTimeoutJob = launch {
++                            delay(MAX_RIPPLE_DURATION_MS)
++                            finishShowingUnlockRipple(token)
++                        }
++                    } else {
++                        finishShowingUnlockRipple()
++                    }
++                }
+             }
+         }
+     }
+@@ -211,6 +244,7 @@ constructor(
+         const val DWELL_FADE_OUT_DURATION_MS = 83L
+ 
+         const val RIPPLE_ANIMATION_DURATION_MS: Long = 800
++        const val MAX_RIPPLE_DURATION_MS: Long = 1800
+ 
+         /** The fingerprint unlock animation, with Lunaris' values (1 and 2 are its water ones). */
+         const val UNLOCK_ANIMATION_SETTING = "lockscreen_unlock_animation"
+-- 
+2.43.0
+

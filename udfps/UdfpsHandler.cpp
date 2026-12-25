@@ -395,12 +395,12 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
 
     void onFingerUp() {
         LOG(DEBUG) << __func__;
-        // While an operation is active on Goodix, keep Touch_Fod_Enable armed after release
-        // so a delayed onFingerUp() cannot wipe vendorCode 21 ("waiting for finger") and leave
-        // the sensor dead after a failed match.
+        // While an operation is active on Goodix, or while displayOff_ is true on FPC
+        // (AOD/screen-off), keep Touch_Fod_Enable armed after release so the touch IC
+        // continues reporting FOD presses from gesture mode.
         {
             std::lock_guard<std::mutex> lock(fodLock_);
-            if (isFpcFod || !operationActive_) {
+            if ((isFpcFod && !displayOff_) || !operationActive_) {
                 fodRequested_ = false;
                 applyTouchFodLocked();
             }
@@ -425,9 +425,9 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             case AcquiredInfo::IMMOBILE:
             case AcquiredInfo::LIFT_TOO_SOON:
                 // Turn off the HBM spot right away, even if the finger is still pressed.
-                // On Goodix, keep Touch_Fod_Enable armed for non-GOOD results so a missed
-                // vendorCode 21 after release never leaves AOD fingerprint dead.
-                if (isFpcFod) {
+                // Keep Touch_Fod_Enable armed on Goodix (and on FPC in AOD/screen-off) so a
+                // missed vendorCode 21/22 after release never leaves AOD fingerprint dead.
+                if (isFpcFod && !displayOff_) {
                     setFodStatus(FOD_STATUS_OFF);
                 } else {
                     std::lock_guard<std::mutex> lock(fodLock_);
@@ -464,7 +464,9 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         setLightSensor(true);
         // goodix sends "waiting for finger" (21) only after a finished match, not after
         // a cancelled one, so an app prompt after a PIN or face unlock never armed FOD.
-        if (!isFpcFod) {
+        // On FPC units in AOD/screen-off, InputReader disables normal touch after entering
+        // DOZE, so Touch_Fod_Enable must also be armed for gesture-mode FOD detection.
+        if (!isFpcFod || displayOff_) {
             setFodStatus(FOD_STATUS_ON);
         }
     }
@@ -486,9 +488,10 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             LOG(INFO) << "Low light match failed, using full brightness";
         }
         lowLightFailed_ = true;
-        // Re-arm FOD if the finger already lifted so a missed/reordered vendorCode 21
+        // Re-arm FOD if the finger already lifted so a missed/reordered vendorCode 21/22
         // never leaves Touch_Fod_Enable stuck off during an active authentication.
-        if (!isFpcFod && operationActive_ && !touchPressed_ && !framePressed_ && !fodRequested_) {
+        if ((!isFpcFod || displayOff_) && operationActive_ && !touchPressed_ && !framePressed_ &&
+            !fodRequested_) {
             fodRequested_ = true;
             applyTouchFodLocked();
         }
@@ -538,7 +541,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         LOG(DEBUG) << __func__ << " off: " << off;
         std::lock_guard<std::mutex> lock(fodLock_);
         displayOff_ = off;
-        if (!isFpcFod && off && operationActive_ && !fodRequested_) {
+        if (off && operationActive_ && !fodRequested_) {
             fodRequested_ = true;
         }
         applyTouchFodLocked();
@@ -727,7 +730,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             }
             framePressed_ = false;
             setLocalHbm(false);
-            if (!isFpcFod && operationActive_ && !fodRequested_) {
+            if ((!isFpcFod || displayOff_) && operationActive_ && !fodRequested_) {
                 fodRequested_ = true;
                 applyTouchFodLocked();
             }
@@ -746,7 +749,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             if (wasDown) {
                 setLocalHbm(false);
             }
-            if (!isFpcFod && operationActive_ && !fodRequested_) {
+            if ((!isFpcFod || displayOff_) && operationActive_ && !fodRequested_) {
                 fodRequested_ = true;
                 applyTouchFodLocked();
             }
@@ -870,13 +873,18 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
 
     void reapplyTouchFodIfEnabled() {
         std::lock_guard<std::mutex> lock(fodLock_);
-        if (!fodEnabled_ && (!isFpcFod && operationActive_ && displayOff_)) {
+        bool rearmed = false;
+        if (!fodEnabled_ && operationActive_ && displayOff_) {
             fodRequested_ = true;
             fodEnabled_ = true;
+            rearmed = true;
         }
         if (fodEnabled_) {
             int buf[MAX_BUF_SIZE] = {TOUCH_ID, Touch_Fod_Enable, 1};
             ioctl(touch_fd_.get(), TOUCH_IOC_SET_CUR_VALUE, &buf);
+            if (rearmed) {
+                LOG(INFO) << "AOD FOD re-armed (fpc=" << isFpcFod << ")";
+            }
         }
     }
 

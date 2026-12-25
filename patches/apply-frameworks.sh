@@ -6,7 +6,7 @@
 # on every build. A patch whose subject is already in the history is
 # skipped; one that does not apply stops the build (BoardConfig.mk) so it gets refreshed.
 D=device/xiaomi/malachite/patches
-for T in frameworks/base frameworks/native packages/apps/Settings; do
+for T in frameworks/base frameworks/native frameworks/av packages/apps/Settings; do
   [ -e "$T/.git" ] || continue
   for F in "$D/$T"/*.patch; do
     [ -f "$F" ] || continue

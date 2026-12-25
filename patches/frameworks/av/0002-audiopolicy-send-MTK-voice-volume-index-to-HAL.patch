@@ -1,0 +1,66 @@
+From 2ed2348519fbef3430fb3a8c64d5a172f339a735 Mon Sep 17 00:00:00 2001
+From: Zoro <techbloogeratharv@gmail.com>
+Date: Fri, 25 Dec 2026 08:16:03 +0000
+Subject: [PATCH] audiopolicy: send MTK voice volume index to primary output
+ HAL
+
+---
+ .../managerdefault/AudioPolicyManager.cpp     | 35 +++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+index d19e4a7..0dbe473 100644
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+@@ -892,6 +892,18 @@ void AudioPolicyManager::connectTelephonyRxAudioSource(uint32_t delayMs)
+         mCallRxSourceClient->sinkDevice()->toString().c_str());
+     ALOGE_IF(mCallRxSourceClient == nullptr,
+              "%s failed to start Telephony Rx AudioSource", __func__);
++    if (mCallRxSourceClient != nullptr && mCallRxSourceClient->isConnected()) {
++        const audio_devices_t rxSinkDevice = mCallRxSourceClient->sinkDevice()->type();
++        const VolumeSource callVolSrc = toVolumeSource(AUDIO_STREAM_VOICE_CALL, false);
++        auto &curves = getVolumeCurves(callVolSrc);
++        const int index = curves.getVolumeIndex({rxSinkDevice});
++        bool isVoiceVolSrc = false;
++        bool isBtScoVolSrc = false;
++        updateVoiceBtScoVolumeSrcForCalls(callVolSrc, isVoiceVolSrc, isBtScoVolSrc);
++        const bool voiceVolumeManagedByHost = !isBtScoVolSrc &&
++                !audio_is_ble_out_device(rxSinkDevice);
++        setVoiceVolume(index, curves, voiceVolumeManagedByHost, delayMs);
++    }
+ }
+ 
+ void AudioPolicyManager::disconnectTelephonyAudioSource(sp<SourceClientDescriptor> &clientDesc)
+@@ -9002,6 +9014,29 @@ void AudioPolicyManager::setVoiceVolume(
+         index = 0;
+     }
+ 
++    // MediaTek's AudioMTKGainController::setVoiceVolume(float) reads the cached
++    // index ([this+0x5eb8]) instead of converting the float, and only updates it
++    // from volumeStreamType/volumeDevice/volumeIndex on the primary output stream.
++    if (hasPrimaryOutput()) {
++        const audio_devices_t mtkDevice =
++                (mCallRxSourceClient != nullptr && mCallRxSourceClient->isConnected())
++                        ? mCallRxSourceClient->sinkDevice()->type()
++                        : Volume::getDeviceForVolume(mPrimaryOutput->devices().types());
++        if (mtkDevice != AUDIO_DEVICE_NONE) {
++            const int mtkStream = (isScoRequestedForComm() || isHearingAidUsedForComm())
++                    ? AUDIO_STREAM_BLUETOOTH_SCO : AUDIO_STREAM_VOICE_CALL;
++            const int mtkIndex = std::clamp(index, 0, curves.getVolumeIndexMax());
++            ALOGI("%s() MTK volumeStreamType=%d;volumeDevice=%d;volumeIndex=%d (io=%d)",
++                    __func__, mtkStream, static_cast<int>(mtkDevice), mtkIndex,
++                    mPrimaryOutput->mIoHandle);
++            mpClientInterface->setParameters(
++                    mPrimaryOutput->mIoHandle,
++                    String8::format("volumeStreamType=%d;volumeDevice=%d;volumeIndex=%d",
++                                    mtkStream, static_cast<int>(mtkDevice), mtkIndex),
++                    delayMs);
++        }
++    }
++
+     // Force voice volume to max or mute for Bluetooth SCO/BLE as other attenuations are managed
+     // by the headset
+     if (voiceVolumeManagedByHost) {
+-- 
+2.43.0
+

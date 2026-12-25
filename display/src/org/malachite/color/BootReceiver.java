@@ -29,7 +29,7 @@ public class BootReceiver extends BroadcastReceiver {
         final PendingResult pending = goAsync();
         new Thread(() -> {
             try {
-                DisplayFeatureClient client = new DisplayFeatureClient();
+                DisplayFeatureClient client = new DisplayFeatureClient(context);
                 if (client.isAvailable()) {
                     client.applyAll(prefs);
                     Log.i(TAG, "Restored saved Expert colour settings");

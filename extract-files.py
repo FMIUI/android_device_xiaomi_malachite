@@ -4,6 +4,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+import re
+
 from extract_utils.fixups_blob import (
     BlobFixupCtx,
     File,
@@ -155,8 +157,30 @@ blob_fixups: blob_fixups_user_type = {
         .replace_needed('libultrahdr.so', 'libultrahdr_malachite.so'),
 
 
-    ('odm/lib64/hw/displayfeature.default.so',
-     'vendor/lib64/hw/vendor.mediatek.hardware.pq_aidl-impl.so',
+    'odm/lib64/hw/displayfeature.default.so': blob_fixup()
+        .replace_needed('libtinyxml2.so', 'libtinyxml2-v34.so')
+        # Default ro.vendor.mtk.pq.aidl to true so DisplayFeature never falls back to absent pq@2.10 HIDL.
+        .binary_regex_replace(
+            re.escape(b'\x48\x20\x80\x52\x33\x00\x40\xb9\xe1\x03\x1f\x2a\xe8\x07\x00\xb9\x14\x8d\x00\x94'),
+            b'\x48\x20\x80\x52\x33\x00\x40\xb9\x21\x00\x80\x52\xe8\x07\x00\xb9\x14\x8d\x00\x94',
+        )
+        .binary_regex_replace(
+            re.escape(b'\x60\xfe\xff\xb0\x00\x58\x14\x91\xe1\x03\x1f\x2a\x08\x41\x00\x91\xbf\x0a\x00\x39'),
+            b'\x60\xfe\xff\xb0\x00\x58\x14\x91\x21\x00\x80\x52\x08\x41\x00\x91\xbf\x0a\x00\x39',
+        )
+        .binary_regex_replace(
+            re.escape(b'\x40\xfe\xff\xd0\x00\x58\x14\x91\xe1\x03\x1f\x2a\x6b\x04\x00\x94\x1f\x1c\x00\x72'),
+            b'\x40\xfe\xff\xd0\x00\x58\x14\x91\x21\x00\x80\x52\x6b\x04\x00\x94\x1f\x1c\x00\x72',
+        ),
+
+    'vendor/lib64/libmi_dspp.so': blob_fixup()
+        # Default ro.vendor.mtk.pq.aidl to true so DSPP_Platform uses IPictureQuality_AIDL instead of pq@2.10 HIDL.
+        .binary_regex_replace(
+            re.escape(b'\xa0\xff\xff\xd0\x00\xf4\x2e\x91\xe1\x03\x1f\x2a\xff\x9f\x00\xb9\x27\x1a\x00\x94'),
+            b'\xa0\xff\xff\xd0\x00\xf4\x2e\x91\x21\x00\x80\x52\xff\x9f\x00\xb9\x27\x1a\x00\x94',
+        ),
+
+    ('vendor/lib64/hw/vendor.mediatek.hardware.pq_aidl-impl.so',
      'vendor/lib64/libpqxmlflagparser.so',
      'vendor/lib64/libpqxmlparser.so',
      'vendor/lib64/librt_extamp_intf.so',

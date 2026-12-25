@@ -7,7 +7,7 @@
 // effects from wherever it is installed (patches/frameworks/base, config_typeFxPackage and
 // config_typeFxCertificates in the framework overlay).
 
-// TypeFx-v3.0.apk from the v3.0 release (io.github.urboiijeyem.typefx, versionCode 3).
+// TypeFx-v4.0.apk from the v4.0 release (io.github.urboiijeyem.typefx, versionCode 4).
 android_app_import {
     name: "TypeFx",
     apk: "TypeFx.apk",

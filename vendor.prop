@@ -32,6 +32,7 @@ ro.vendor.audio.device.dbcom=dolby_common
 ro.vendor.audio.dolby.dax.support=true
 ro.vendor.audio.dolby.dax3_3point8=true
 ro.vendor.dolby.dax.version=DAX3_3.8.5.20_r1
+ro.vendor.audio.dolby.dax.version=DAX3_3.8.5.20_r1
 vendor.audio.dolby.control.support=true
 persist.vendor.audio.misound.disable=true
 persist.vendor.audiohal.aurisys.pcm_dump_on=0

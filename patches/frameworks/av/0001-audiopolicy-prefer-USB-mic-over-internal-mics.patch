@@ -1,29 +1,73 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From fee687ffee6a15f4d8c2c33b89c26cfb032c69d1 Mon Sep 17 00:00:00 2001
 From: Zoro <techbloogeratharv@gmail.com>
-Date: Thu, 24 Dec 2026 11:40:00 +0000
+Date: Thu, 24 Dec 2026 17:14:00 +0000
 Subject: [PATCH] audiopolicy: prefer USB mic over internal mics for speaker
  calls and camcorder
 
 Put AUDIO_DEVICE_IN_USB_HEADSET and AUDIO_DEVICE_IN_USB_DEVICE ahead of
-the built-in mics for AUDIO_DEVICE_OUT_SPEAKER communication and
-AUDIO_SOURCE_CAMCORDER.
+earbud/headset and internal mics in AUDIO_SOURCE_VOICE_COMMUNICATION and
+ahead of internal mics in AUDIO_SOURCE_CAMCORDER.
 ---
+ .../audiopolicy/enginedefault/src/Engine.cpp  | 37 ++++++++++++++++---
+ 1 file changed, 31 insertions(+), 6 deletions(-)
+
 diff --git a/services/audiopolicy/enginedefault/src/Engine.cpp b/services/audiopolicy/enginedefault/src/Engine.cpp
-index 53cc9eb..9db25da 100644
+index 53cc9eb..b92699a 100644
 --- a/services/audiopolicy/enginedefault/src/Engine.cpp
 +++ b/services/audiopolicy/enginedefault/src/Engine.cpp
-@@ -656,8 +656,8 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+@@ -645,6 +645,20 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+             }
+         }
+ 
++        // Prefer an attached USB mic over earbud/headset and internal mics for VoIP calls
++        // and for cellular calls using a USB output device. Do not force a mic-only USB
++        // device onto OUT_TELEPHONY_TX in MODE_IN_CALL: the closed MTK audio HAL ignores
++        // IN_USB_DEVICE -> OUT_TELEPHONY_TX patches in createAudioPatch().
++        if (getPhoneState() != AUDIO_MODE_IN_CALL ||
++                commDeviceType == AUDIO_DEVICE_OUT_USB_DEVICE ||
++                commDeviceType == AUDIO_DEVICE_OUT_USB_HEADSET) {
++            device = availableDevices.getFirstExistingDevice({
++                    AUDIO_DEVICE_IN_USB_HEADSET, AUDIO_DEVICE_IN_USB_DEVICE});
++            if (device != nullptr) {
++                break;
++            }
++        }
++
+         if (audio_is_bluetooth_out_sco_device(commDeviceType)) {
+             // if SCO device is requested but no SCO device is available, fall back to default case
+             device = availableDevices.getDevice(
+@@ -655,9 +669,14 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+         }
          switch (commDeviceType) {
          case AUDIO_DEVICE_OUT_SPEAKER:
-             device = availableDevices.getFirstExistingDevice({
+-            device = availableDevices.getFirstExistingDevice({
 -                    AUDIO_DEVICE_IN_BACK_MIC, AUDIO_DEVICE_IN_BUILTIN_MIC,
 -                    AUDIO_DEVICE_IN_USB_DEVICE, AUDIO_DEVICE_IN_USB_HEADSET});
-+                    AUDIO_DEVICE_IN_USB_HEADSET, AUDIO_DEVICE_IN_USB_DEVICE,
-+                    AUDIO_DEVICE_IN_BACK_MIC, AUDIO_DEVICE_IN_BUILTIN_MIC});
++            if (getPhoneState() == AUDIO_MODE_IN_CALL) {
++                device = availableDevices.getFirstExistingDevice({
++                        AUDIO_DEVICE_IN_BACK_MIC, AUDIO_DEVICE_IN_BUILTIN_MIC});
++            } else {
++                device = availableDevices.getFirstExistingDevice({
++                        AUDIO_DEVICE_IN_USB_HEADSET, AUDIO_DEVICE_IN_USB_DEVICE,
++                        AUDIO_DEVICE_IN_BACK_MIC, AUDIO_DEVICE_IN_BUILTIN_MIC});
++            }
              break;
          case AUDIO_DEVICE_OUT_BLE_HEADSET:
              device = availableDevices.getDevice(
-@@ -712,10 +712,10 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+@@ -669,6 +688,12 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+                     __func__);
+             FALLTHROUGH_INTENDED;
+         default:    // FORCE_NONE
++            if (getPhoneState() == AUDIO_MODE_IN_CALL &&
++                    commDeviceType == AUDIO_DEVICE_OUT_EARPIECE) {
++                device = availableDevices.getFirstExistingDevice({
++                        AUDIO_DEVICE_IN_WIRED_HEADSET, AUDIO_DEVICE_IN_BUILTIN_MIC});
++                break;
++            }
+             device = availableDevices.getFirstExistingDevice({
+                     AUDIO_DEVICE_IN_WIRED_HEADSET, AUDIO_DEVICE_IN_USB_HEADSET,
+                     AUDIO_DEVICE_IN_USB_DEVICE, AUDIO_DEVICE_IN_BLUETOOTH_BLE,
+@@ -712,10 +737,10 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
                  AUDIO_DEVICE_IN_BUILTIN_MIC});
          break;
      case AUDIO_SOURCE_CAMCORDER:
@@ -39,3 +83,4 @@ index 53cc9eb..9db25da 100644
      case AUDIO_SOURCE_VOICE_CALL:
 -- 
 2.43.0
+

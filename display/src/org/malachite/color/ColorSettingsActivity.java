@@ -71,7 +71,7 @@ public class ColorSettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        mClient = new DisplayFeatureClient();
+        mClient = new DisplayFeatureClient(this);
         mPrefs = new ColorPrefs(this);
 
         LinearLayout root = new LinearLayout(this);

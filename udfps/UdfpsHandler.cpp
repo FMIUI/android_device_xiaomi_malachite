@@ -910,13 +910,21 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         ioctl(fd.get(), MI_DISP_IOCTL_REGISTER_EVENT, &req);
 
         int power = -1;
+        using Clock = std::chrono::steady_clock;
+        constexpr int kPollMs = 200;
+        constexpr int kMaxAttempts = 3;
+        int failures = 0;
+        Clock::time_point retryAt{};
+        // Last accepted request. The driver performs the transition asynchronously.
         bool asleep = false;
         int reapplyCount = 0;
         struct pollfd pfd = {.fd = fd.get(), .events = POLLIN, .revents = 0};
         while (true) {
             bool doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
             // Nothing reports the switch to 30 Hz, so check while dozing.
-            int rc = poll(&pfd, 1, doze ? 200 : -1);
+            // A failed resume also needs a timer after the panel leaves doze.
+            const bool retryPending = failures > 0 && failures < kMaxAttempts;
+            int rc = poll(&pfd, 1, (doze || retryPending) ? kPollMs : -1);
             if (rc < 0) {
                 continue;
             }
@@ -930,30 +938,44 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
                 if (ev->base.type != MI_DISP_EVENT_POWER) {
                     continue;
                 }
+                const int previousPower = power;
                 memcpy(&power, ev->data, sizeof(power));
                 doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
+                // Give wake a fresh resume budget even if retries ran out in doze.
+                if (power == MI_DISP_POWER_ON && previousPower != power) {
+                    failures = 0;
+                }
             }
             if (!doze && power != MI_DISP_POWER_ON) {
                 // Screen off: the driver's own blank suspend handles the touch IC from here,
                 // and it resumes it itself when the screen comes back on.
+                failures = 0;
                 asleep = false;
                 reapplyCount = 0;
                 continue;
             }
             bool want = doze && readDynamicFps() == AOD_FPS;
             if (want == asleep) {
+                failures = 0;
                 if (want && reapplyCount > 0) {
                     reapplyCount--;
                     reapplyTouchFodIfEnabled();
                 }
                 continue;
             }
+            // Duplicate power events must not consume the retry budget early.
+            if (failures >= kMaxAttempts || (failures > 0 && Clock::now() < retryAt)) {
+                continue;
+            }
             int arg[MAX_BUF_SIZE] = {TOUCH_ID, Touch_Power_Status, want ? 0 : 1};
             if (ioctl(touch.get(), TOUCH_IOC_SET_CUR_VALUE, &arg) < 0) {
                 PLOG(ERROR) << "AOD touch sleep: failed to set " << (want ? "suspend" : "resume");
-            } else {
-                LOG(INFO) << "AOD touch " << (want ? "suspended (gesture mode)" : "resumed");
+                ++failures;
+                retryAt = Clock::now() + std::chrono::milliseconds(kPollMs);
+                continue;
             }
+            failures = 0;
+            LOG(INFO) << "AOD touch " << (want ? "suspended (gesture mode)" : "resumed");
             asleep = want;
             // Re-assert Touch_Fod_Enable immediately and on the next two 200 ms ticks after
             // entering gesture mode so the queued suspend work cannot drop it.

@@ -1,48 +1,27 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Zoro <techbloogeratharv@gmai.com>
-Date: Fri, 11 Dec 2026 16:51:50 +0530
+From 671cd60ffa3b7ea486d5fff1917ed3dc495e414a Mon Sep 17 00:00:00 2001
+From: Zoro <techbloogeratharv@gmail.com>
+Date: Sun, 27 Dec 2026 14:34:43 +0000
 Subject: [PATCH] TypeFx: run the installed TypeFx module in every text field
 
-TypeFx (UrboiiJeyem/TypeFx, MIT) is an LSPosed module that animates
-typing and deletion. Run it without root or LSPosed: TextView.onDraw,
-Layout.draw/drawText and four InputMethodManager calls are hook points
-that hand over to the module's hooks when it is installed.
-
-On the first use in an app process the framework asks the "typefx"
-system service for the module. The service returns its installed path
-only when config_typeFxPackage is a system app (updates included),
-enabled for the user and signed only with certificates listed in
-config_typeFxCertificates. The framework then loads typefx-host from
-/system_ext/framework (libxposed API, kept off the boot class path) and
-the module from that path, so updates from GitHub apply after an app
-restarts.
-
-The module's settings screen gets an in-process libxposed service when
-its app starts; its remote preferences are sent to the service, which
-takes them only from the verified module and stores them in
-Settings.Global typefx_config as key=value; pairs. Hooks read them
-from there. system_server, isolated processes and the module itself
-are left alone; without the module the hook points only check a
-static.
 ---
  core/java/android/app/ActivityThread.java     |   4 +
  core/java/android/text/Layout.java            |  29 +++
  .../view/inputmethod/InputMethodManager.java  |  51 +++++
  core/java/android/widget/TextView.java        |  13 ++
  .../internal/widget/typefx/TypeFx.java        | 207 ++++++++++++++++++
- core/res/res/values/config.xml                |   9 +
- core/res/res/values/symbols.xml               |   6 +-
+ core/res/res/values/config.xml                |   8 +
+ core/res/res/values/symbols.xml               |   4 +
  .../android/server/typefx/TypeFxService.java  | 127 +++++++++++
  .../java/com/android/server/SystemServer.java |   9 +
- 9 files changed, 454 insertions(+), 1 deletion(-)
+ 9 files changed, 452 insertions(+)
  create mode 100644 core/java/com/android/internal/widget/typefx/TypeFx.java
  create mode 100644 services/core/java/com/android/server/typefx/TypeFxService.java
 
 diff --git a/core/java/android/app/ActivityThread.java b/core/java/android/app/ActivityThread.java
-index d8c5bcab4..6ebadfeef 100644
+index 436a30710..b6ff8a7d9 100644
 --- a/core/java/android/app/ActivityThread.java
 +++ b/core/java/android/app/ActivityThread.java
-@@ -8336,6 +8336,10 @@ public final class ActivityThread extends ClientTransactionHandler
+@@ -8698,6 +8698,10 @@ public final class ActivityThread extends ClientTransactionHandler
                  throw new RuntimeException(
                      "Exception thrown in onCreate() of " + data.instrumentationName, e);
              }
@@ -54,10 +33,10 @@ index d8c5bcab4..6ebadfeef 100644
                  timestampApplicationOnCreateNs = SystemClock.uptimeNanos();
                  mInstrumentation.callApplicationOnCreate(app);
 diff --git a/core/java/android/text/Layout.java b/core/java/android/text/Layout.java
-index be040deca..fc0632486 100644
+index 572bd1714..499bcbdc5 100644
 --- a/core/java/android/text/Layout.java
 +++ b/core/java/android/text/Layout.java
-@@ -53,6 +53,7 @@ import com.android.internal.annotations.VisibleForTesting;
+@@ -54,6 +54,7 @@ import com.android.internal.annotations.VisibleForTesting;
  import com.android.internal.graphics.ColorUtils;
  import com.android.internal.util.ArrayUtils;
  import com.android.internal.util.GrowingArrayUtils;
@@ -65,7 +44,7 @@ index be040deca..fc0632486 100644
  
  import java.lang.annotation.Retention;
  import java.lang.annotation.RetentionPolicy;
-@@ -456,6 +457,13 @@ public abstract class Layout {
+@@ -455,6 +456,13 @@ public abstract class Layout {
       * @see #draw(Canvas, List, List, Path, Paint, int)
       */
      public void draw(Canvas c) {
@@ -79,7 +58,7 @@ index be040deca..fc0632486 100644
          draw(c, (Path) null, (Paint) null, 0);
      }
  
-@@ -474,6 +482,16 @@ public abstract class Layout {
+@@ -473,6 +481,16 @@ public abstract class Layout {
      public void draw(
              Canvas canvas, Path selectionHighlight,
              Paint selectionHighlightPaint, int cursorOffsetVertical) {
@@ -96,7 +75,7 @@ index be040deca..fc0632486 100644
          draw(canvas, null, null, selectionHighlight, selectionHighlightPaint, cursorOffsetVertical);
      }
  
-@@ -570,6 +588,17 @@ public abstract class Layout {
+@@ -557,6 +575,17 @@ public abstract class Layout {
       * @param canvas the canvas
       */
      public void drawText(@NonNull Canvas canvas) {
@@ -115,20 +94,20 @@ index be040deca..fc0632486 100644
          int firstLine = TextUtils.unpackRangeStartFromLong(lineRange);
          int lastLine = TextUtils.unpackRangeEndFromLong(lineRange);
 diff --git a/core/java/android/view/inputmethod/InputMethodManager.java b/core/java/android/view/inputmethod/InputMethodManager.java
-index 6019ed0b1..bd85c3853 100644
+index 22b380f37..0d75fd56d 100644
 --- a/core/java/android/view/inputmethod/InputMethodManager.java
 +++ b/core/java/android/view/inputmethod/InputMethodManager.java
-@@ -132,6 +132,7 @@ import com.android.internal.os.SomeArgs;
- import com.android.internal.protolog.ProtoLog;
+@@ -134,6 +134,7 @@ import com.android.internal.protolog.ProtoLog;
  import com.android.internal.protolog.common.LogLevel;
+ import com.android.internal.util.Preconditions;
  import com.android.internal.view.IInputMethodManager;
 +import com.android.internal.widget.typefx.TypeFx;
  
  import java.io.FileDescriptor;
  import java.io.PrintWriter;
-@@ -2466,6 +2467,16 @@ public final class InputMethodManager {
-      * the visibility of IME.
+@@ -2421,6 +2422,16 @@ public final class InputMethodManager {
       */
+     @RavenwoodIgnore
      public boolean showSoftInput(View view, @ShowFlags int flags) {
 +        if (TypeFx.sState != TypeFx.OFF && TypeFx.on(TypeFx.IMM_SHOW_SOFT_INPUT)) {
 +            return (Boolean) TypeFx.call(TypeFx.IMM_SHOW_SOFT_INPUT, this,
@@ -143,9 +122,9 @@ index 6019ed0b1..bd85c3853 100644
          // Re-dispatch if there is a context mismatch.
          final InputMethodManager fallbackImm = getFallbackInputMethodManagerIfNecessary(view);
          if (fallbackImm != null) {
-@@ -3452,6 +3463,17 @@ public final class InputMethodManager {
-      * @param view The view whose text has changed.
+@@ -3471,6 +3482,17 @@ public final class InputMethodManager {
       */
+     @RavenwoodIgnore
      public void restartInput(View view) {
 +        if (TypeFx.sState != TypeFx.OFF && TypeFx.on(TypeFx.IMM_RESTART_INPUT)) {
 +            TypeFx.call(TypeFx.IMM_RESTART_INPUT, this, new Object[] {view}, (self, args) -> {
@@ -161,7 +140,7 @@ index 6019ed0b1..bd85c3853 100644
          if (DEBUG) {
              Log.d(TAG, "restartInput()");
          }
-@@ -4119,6 +4141,21 @@ public final class InputMethodManager {
+@@ -4049,6 +4071,21 @@ public final class InputMethodManager {
       */
      public void updateSelection(View view, int selStart, int selEnd,
              int candidatesStart, int candidatesEnd) {
@@ -183,7 +162,7 @@ index 6019ed0b1..bd85c3853 100644
          // Re-dispatch if there is a context mismatch.
          final InputMethodManager fallbackImm = getFallbackInputMethodManagerIfNecessary(view);
          if (fallbackImm != null) {
-@@ -4287,6 +4324,20 @@ public final class InputMethodManager {
+@@ -4173,6 +4210,20 @@ public final class InputMethodManager {
       * string.
       */
      public void updateCursorAnchorInfo(View view, final CursorAnchorInfo cursorAnchorInfo) {
@@ -205,10 +184,10 @@ index 6019ed0b1..bd85c3853 100644
              return;
          }
 diff --git a/core/java/android/widget/TextView.java b/core/java/android/widget/TextView.java
-index c89d3fcaf..f8d0e4038 100644
+index 97dfceabe..abb3b24fe 100644
 --- a/core/java/android/widget/TextView.java
 +++ b/core/java/android/widget/TextView.java
-@@ -253,6 +253,7 @@ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
+@@ -255,6 +255,7 @@ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
  import com.android.internal.util.ArrayUtils;
  import com.android.internal.util.FastMath;
  import com.android.internal.util.Preconditions;
@@ -216,7 +195,7 @@ index c89d3fcaf..f8d0e4038 100644
  import com.android.text.flags.Flags;
  
  import libcore.util.EmptyArray;
-@@ -9271,6 +9272,18 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
+@@ -9256,6 +9257,18 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
  
      @Override
      protected void onDraw(Canvas canvas) {
@@ -449,14 +428,13 @@ index 000000000..fd3858e8c
 +    }
 +}
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
-index ddb571377..bdd04d47c 100644
+index 5e3ba6786..6c866d8e4 100644
 --- a/core/res/res/values/config.xml
 +++ b/core/res/res/values/config.xml
-@@ -8079,4 +8079,13 @@
+@@ -8622,5 +8622,13 @@
+          Enable only where the display stack independently enforces safe operation. -->
+     <bool name="config_allowHbmWithoutTimeLimit">false</bool>
  
-     <!-- Whether to explicitly disable the Video capability over IWLAN when Wi-Fi Calling is turned off. -->
-     <bool name="config_disable_video_capability_when_wfc_off">false</bool>
-+
 +    <!-- TypeFx: package of the TypeFx app (an Xposed module) whose typing effects run in every
 +         app, loaded from wherever it is installed. It must be a system app (updates are
 +         allowed) signed with one of config_typeFxCertificates. Empty turns TypeFx off. -->
@@ -466,20 +444,21 @@ index ddb571377..bdd04d47c 100644
 +         config_typeFxPackage. -->
 +    <string-array name="config_typeFxCertificates" translatable="false" />
  </resources>
+ 
 diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
-index 118be776b..4f58e27a9 100644
+index 3cc8625e9..225c5b571 100644
 --- a/core/res/res/values/symbols.xml
 +++ b/core/res/res/values/symbols.xml
-@@ -6626,4 +6626,8 @@
-   <java-symbol type="drawable" name="ic_cross_device_sync_airplane" />
-   <!-- Disable the Video Capability over IWLAN when Wi-Fi Calling is turned off  -->
-   <java-symbol type="bool" name="config_disable_video_capability_when_wfc_off" />
--  </resources>
+@@ -6929,5 +6929,9 @@
+ 
+   <!-- HBM with no time limit -->
+   <java-symbol type="bool" name="config_allowHbmWithoutTimeLimit" />
 +
 +  <!-- TypeFx -->
 +  <java-symbol type="string" name="config_typeFxPackage" />
 +  <java-symbol type="array" name="config_typeFxCertificates" />
-+</resources>
+ </resources>
+ 
 diff --git a/services/core/java/com/android/server/typefx/TypeFxService.java b/services/core/java/com/android/server/typefx/TypeFxService.java
 new file mode 100644
 index 000000000..1f13310e7
@@ -614,10 +593,10 @@ index 000000000..1f13310e7
 +    }
 +}
 diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
-index 55ff310b5..f2424d78f 100644
+index d2a0f0ff4..a61ef79dc 100644
 --- a/services/java/com/android/server/SystemServer.java
 +++ b/services/java/com/android/server/SystemServer.java
-@@ -2671,6 +2671,15 @@ public final class SystemServer implements Dumpable {
+@@ -2775,6 +2775,15 @@ public final class SystemServer implements Dumpable {
                  reportWtf("starting RuntimeService", e);
              }
              t.traceEnd();

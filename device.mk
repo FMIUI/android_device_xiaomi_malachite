@@ -58,8 +58,7 @@ PRODUCT_PRODUCT_PROPERTIES += \
     ro.support_hide_display_cutout=true
 
 PRODUCT_PACKAGES += \
-    NoCutoutOverlay \
-    AvoidAppsInCutoutOverlay
+    NoCutoutOverlay
 
 # Virtual A/B
 PRODUCT_PACKAGES += \
@@ -604,7 +603,7 @@ $(call inherit-product-if-exists, vendor/malachite-extras/malachite-extras.mk)
 # MTK blob dependencies (hwcomposer, audio HAL and others need libaedv)
 PRODUCT_PACKAGES += \
     libaedv \
-    libaudio_aidl_conversion_common_ndk.vendor
+    libaudio_aidl_conversion_common_ndk
 PRODUCT_SOONG_NAMESPACES += hardware/mediatek/libaedv
 
 # MTK IMS allowlist + config from the blobs (installed to /system next to ImsService)

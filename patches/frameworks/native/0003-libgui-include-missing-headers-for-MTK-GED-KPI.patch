@@ -1,0 +1,26 @@
+From b8db26f98e68b4e265b58453ea66ded673acc317 Mon Sep 17 00:00:00 2001
+From: Zoro <techbloogeratharv@gmail.com>
+Date: Sun, 27 Dec 2026 15:04:23 +0000
+Subject: [PATCH] libgui: include missing headers for MTK_GED_KPI
+
+---
+ libs/gui/Surface.cpp | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/libs/gui/Surface.cpp b/libs/gui/Surface.cpp
+index 73969af..ff9edf1 100644
+--- a/libs/gui/Surface.cpp
++++ b/libs/gui/Surface.cpp
+@@ -79,6 +79,9 @@
+ #include <string.h>
+ #endif
+ #ifdef MTK_GED_KPI
++#include <android-base/file.h>
++#include <android-base/stringprintf.h>
++#include <binder/IPCThreadState.h>
+ #include <unordered_map>
+ #endif
+ 
+-- 
+2.43.0
+

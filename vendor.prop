@@ -481,6 +481,3 @@ persist.vendor.mifaced.fastlaunch=1
 
 # Zygote
 zygote.critical_window.minute=10
-
-# Camera VideoSAT
-vendor.debug.camera.mtksat.enable=1

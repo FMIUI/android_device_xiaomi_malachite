@@ -6,3 +6,7 @@ set_prop(system_app, malachite_fp_lowlight_prop)
 
 # Settings stores the boost charging switch (Settings > Battery).
 set_prop(system_app, malachite_boost_charge_prop)
+
+# Settings turns bypass charging on and off (Settings > Battery).
+set_prop(system_app, malachite_bypass_charge_prop)
+get_prop(system_app, malachite_bypass_state_prop)

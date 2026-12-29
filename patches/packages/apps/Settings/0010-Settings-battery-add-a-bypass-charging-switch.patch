@@ -1,0 +1,160 @@
+From d57179e838840af43fdd0269c84f3f20dc74681c Mon Sep 17 00:00:00 2001
+From: Zoro <malachite@localhost>
+Date: Tue, 29 Dec 2026 08:30:45 +0000
+Subject: [PATCH] Settings: battery: add a bypass charging switch
+
+---
+ res/values/malachite_strings.xml              |   5 +
+ res/xml/power_usage_summary.xml               |   6 +
+ .../BypassChargingPreferenceController.java   | 108 ++++++++++++++++++
+ 3 files changed, 119 insertions(+)
+ create mode 100644 src/com/android/settings/fuelgauge/BypassChargingPreferenceController.java
+
+diff --git a/res/values/malachite_strings.xml b/res/values/malachite_strings.xml
+index d9f1ee5..e7ea729 100644
+--- a/res/values/malachite_strings.xml
++++ b/res/values/malachite_strings.xml
+@@ -11,4 +11,9 @@
+     <!-- Battery settings: boost charging switch (malachite) -->
+     <string name="malachite_boost_charging_title">Boost charging</string>
+     <string name="malachite_boost_charging_summary">Charges faster, most at low battery. The phone may get warm.</string>
++
++    <!-- Battery settings: bypass charging switch (malachite) -->
++    <string name="malachite_bypass_charging_title">Bypass charging</string>
++    <string name="malachite_bypass_charging_summary">Runs the phone from the charger and stops charging the battery above 20%. Turns off when you unplug.</string>
++    <string name="malachite_bypass_charging_unplugged_summary">Connect a charger to use this</string>
+ </resources>
+diff --git a/res/xml/power_usage_summary.xml b/res/xml/power_usage_summary.xml
+index 95d27a1..a82162a 100644
+--- a/res/xml/power_usage_summary.xml
++++ b/res/xml/power_usage_summary.xml
+@@ -91,6 +91,12 @@
+             settings:controller="com.android.settings.fuelgauge.ChargingSpeedPreferenceController"
+             settings:requiresService="lineagehealth" />
+ 
++        <SwitchPreferenceCompat
++            android:key="malachite_bypass_charging"
++            android:title="@string/malachite_bypass_charging_title"
++            android:summary="@string/malachite_bypass_charging_summary"
++            settings:controller="com.android.settings.fuelgauge.BypassChargingPreferenceController" />
++
+         <SwitchPreferenceCompat
+             android:key="malachite_boost_charging"
+             android:title="@string/malachite_boost_charging_title"
+diff --git a/src/com/android/settings/fuelgauge/BypassChargingPreferenceController.java b/src/com/android/settings/fuelgauge/BypassChargingPreferenceController.java
+new file mode 100644
+index 0000000..3fc79af
+--- /dev/null
++++ b/src/com/android/settings/fuelgauge/BypassChargingPreferenceController.java
+@@ -0,0 +1,108 @@
++/*
++ * SPDX-FileCopyrightText: 2026 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.fuelgauge;
++
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.os.BatteryManager;
++import android.os.SystemProperties;
++
++import androidx.preference.Preference;
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settings.core.TogglePreferenceController;
++import com.android.settingslib.core.lifecycle.LifecycleObserver;
++import com.android.settingslib.core.lifecycle.events.OnStart;
++import com.android.settingslib.core.lifecycle.events.OnStop;
++
++/**
++ * Bypass charging: the phone runs from the charger and the battery rests. The device's
++ * vendor.malachite_bypass service does the work and ends when the charger is unplugged.
++ */
++public class BypassChargingPreferenceController extends TogglePreferenceController
++        implements LifecycleObserver, OnStart, OnStop {
++
++    private static final String PROP_BYPASS_CHARGE = "sys.malachite.bypass_charge";
++    private static final String PROP_SERVICE_STATE = "init.svc.vendor.malachite_bypass";
++
++    private Preference mPreference;
++
++    private final BroadcastReceiver mReceiver = new BroadcastReceiver() {
++        @Override
++        public void onReceive(Context context, Intent intent) {
++            if (mPreference != null) {
++                updateState(mPreference);
++            }
++        }
++    };
++
++    public BypassChargingPreferenceController(Context context, String key) {
++        super(context, key);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return AVAILABLE;
++    }
++
++    @Override
++    public void displayPreference(PreferenceScreen screen) {
++        super.displayPreference(screen);
++        mPreference = screen.findPreference(getPreferenceKey());
++    }
++
++    @Override
++    public void onStart() {
++        mContext.registerReceiver(mReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
++    }
++
++    @Override
++    public void onStop() {
++        mContext.unregisterReceiver(mReceiver);
++    }
++
++    @Override
++    public void updateState(Preference preference) {
++        super.updateState(preference);
++        final boolean plugged = isPlugged();
++        preference.setEnabled(plugged);
++        preference.setSummary(plugged
++                ? R.string.malachite_bypass_charging_summary
++                : R.string.malachite_bypass_charging_unplugged_summary);
++    }
++
++    @Override
++    public boolean isChecked() {
++        // The service ends by itself, the switch property stays.
++        final String state = SystemProperties.get(PROP_SERVICE_STATE, "stopped");
++        return isPlugged() && SystemProperties.getBoolean(PROP_BYPASS_CHARGE, false)
++                && !"stopped".equals(state);
++    }
++
++    @Override
++    public boolean setChecked(boolean isChecked) {
++        // It may still be true from before the charger was unplugged.
++        SystemProperties.set(PROP_BYPASS_CHARGE, "false");
++        if (isChecked) {
++            SystemProperties.set(PROP_BYPASS_CHARGE, "true");
++        }
++        return true;
++    }
++
++    @Override
++    public int getSliceHighlightMenuRes() {
++        return R.string.menu_key_battery;
++    }
++
++    private boolean isPlugged() {
++        final Intent battery = mContext.registerReceiver(null,
++                new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
++        return battery != null && battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
++    }
++}
+-- 
+2.43.0
+

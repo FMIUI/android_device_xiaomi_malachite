@@ -12,6 +12,9 @@
 #include <android-base/unique_fd.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/eventfd.h>
+#include <cstdint>
+#include <cstring>
 #include <sys/ioctl.h>
 #include <unistd.h>
 
@@ -84,7 +87,8 @@ bool applyRate(bool high) {
 
 }  // anonymous namespace
 
-HighTouchPollingRate::HighTouchPollingRate() {
+HighTouchPollingRate::HighTouchPollingRate()
+    : mWake(eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)) {
     std::thread([this] { reapplyWhileDisplayOn(); }).detach();
 }
 
@@ -99,6 +103,14 @@ ndk::ScopedAStatus HighTouchPollingRate::setEnabled(bool enabled) {
     std::lock_guard<std::mutex> lock(mLock);
     if (!applyRate(enabled)) {
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
+    if (mEnabled != enabled && mWake.get() >= 0) {
+        // Publish while holding mLock. The worker takes the same lock before
+        // deciding whether to arm a timer. EAGAIN means a wake is pending.
+        uint64_t one = 1;
+        if (TEMP_FAILURE_RETRY(write(mWake.get(), &one, sizeof(one))) < 0 && errno != EAGAIN) {
+            PLOG(ERROR) << "Cannot signal touch rate change";
+        }
     }
     mEnabled = enabled;
     return ndk::ScopedAStatus::ok();
@@ -124,64 +136,73 @@ void HighTouchPollingRate::reapplyWhileDisplayOn() {
         return;
     }
 
-    struct pollfd pfd = {
-            .fd = fd.get(),
-            .events = POLLIN,
-            .revents = 0,
-    };
+    pollfd fds[] = {{fd.get(), POLLIN, 0}, {mWake.get(), POLLIN, 0}};
     char buf[1024];
-    // The service starts while the display is on.
     bool screenOn = true;
+    // Track reset windows even while disabled, without scheduling a wake.
+    using Clock = std::chrono::steady_clock;
+    auto resumed = Clock::now();
+    int stage = 2;
+    auto periodic = resumed + kResendInterval;
     while (true) {
-        int timeoutMs = screenOn ? static_cast<int>(
-                                           std::chrono::milliseconds(kResendInterval).count())
-                                 : -1;
-        int ret = poll(&pfd, 1, timeoutMs);
+        bool enabled;
+        {
+            std::lock_guard<std::mutex> lock(mLock);
+            enabled = mEnabled;
+        }
+        int timeout = -1;
+        if (screenOn && (enabled || mWake.get() < 0)) {
+            auto due = stage == 0 ? resumed + 500ms :
+                       stage == 1 ? resumed + 1500ms : periodic;
+            auto left = std::chrono::ceil<std::chrono::milliseconds>(due - Clock::now());
+            timeout = left.count() > 0 ? static_cast<int>(left.count()) : 0;
+        }
+        int ret = poll(fds, 2, timeout);
         if (ret < 0) {
             if (errno == EINTR) continue;
-            PLOG(ERROR) << "Failed to poll " << kDispFeaturePath;
+            PLOG(ERROR) << "Display poll failed";
             return;
         }
-        if (ret == 0) {
-            std::lock_guard<std::mutex> lock(mLock);
-            if (mEnabled) {
-                applyRate(true);
-            }
-            continue;
-        }
-        ssize_t size = read(fd.get(), buf, sizeof(buf));
-        if (size < 0) {
-            PLOG(ERROR) << "Failed to read " << kDispFeaturePath;
+        if ((fds[0].revents | fds[1].revents) & (POLLERR | POLLHUP | POLLNVAL)) {
+            LOG(ERROR) << "Touch rate event channel closed";
             return;
         }
-
-        // A read can return several events back to back. Each event's length counts its
-        // header too: mi_disp_feature_event_notify() in mediatek-drm stores the payload
-        // size plus sizeof(disp_event). Counting the header twice dropped every event, so
-        // the screen was taken to be on forever and the rate was sent to the sleeping IC.
-        bool powerEvent = false;
-        size_t offset = 0;
-        while (offset + sizeof(disp_event) <= static_cast<size_t>(size)) {
-            auto* event = reinterpret_cast<disp_event_resp*>(buf + offset);
-            size_t length = event->base.length;
-            if (length < sizeof(disp_event) || offset + length > static_cast<size_t>(size)) break;
-            if (event->base.type == MI_DISP_EVENT_POWER && length > sizeof(disp_event)) {
-                powerEvent = true;
-                screenOn = event->data[0] == MI_DISP_POWER_ON;
-            }
-            offset += length;
+        if (fds[1].revents & POLLIN) {
+            uint64_t count;
+            if (TEMP_FAILURE_RETRY(read(mWake.get(), &count, sizeof(count))) < 0 &&
+                errno != EAGAIN) return;
+            // setEnabled already sent the current rate.
+            periodic = Clock::now() + kResendInterval;
+            if (Clock::now() >= resumed + 1500ms) stage = 2;
         }
-        if (!powerEvent || !screenOn) continue;
-
-        // The reset takes about 100 ms after the work runs; try once after it and once more
-        // in case the first command reached the IC while it was still starting.
-        for (auto delay : {500ms, 1000ms}) {
-            std::this_thread::sleep_for(delay);
-            std::lock_guard<std::mutex> lock(mLock);
-            if (mEnabled) {
-                applyRate(true);
+        if (fds[0].revents & POLLIN) {
+            ssize_t size = TEMP_FAILURE_RETRY(read(fd.get(), buf, sizeof(buf)));
+            if (size < 0 && errno == EAGAIN) continue;
+            if (size <= 0) {
+                LOG(ERROR) << "Display read failed or reached EOF";
+                return;
+            }
+            // The length includes the header. The last power event wins.
+            size_t left = static_cast<size_t>(size);
+            const char* cursor = buf;
+            while (left >= sizeof(disp_event)) {
+                disp_event event;
+                memcpy(&event, cursor, sizeof(event));
+                if (event.length < sizeof(event) || event.length > left) break;
+                if (event.type == MI_DISP_EVENT_POWER && event.length > sizeof(event)) {
+                    screenOn = cursor[sizeof(event)] == MI_DISP_POWER_ON;
+                    resumed = Clock::now();
+                    stage = screenOn ? 0 : 2;
+                }
+                cursor += event.length;
+                left -= event.length;
             }
         }
+        if (ret != 0 || !screenOn) continue;
+        std::lock_guard<std::mutex> lock(mLock);
+        if (mEnabled) applyRate(true);
+        if (stage < 2) ++stage;
+        periodic = Clock::now() + kResendInterval;
     }
 }
 

@@ -16,6 +16,7 @@ import android.graphics.drawable.ShapeDrawable;
 import android.graphics.drawable.shapes.OvalShape;
 import android.os.Bundle;
 import android.util.TypedValue;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -67,6 +68,43 @@ public class ColorSettingsActivity extends Activity {
     private SliderRow mRowGamma;
 
     private boolean mUpdatingUi;
+
+    // All accesses run on the UI thread. Keep the final sample of a drag
+    // per frame rather than issuing a synchronous Binder call per sample.
+    private int mPendingCookie = -1;
+    private int mPendingValue;
+    private final Choreographer.FrameCallback mSliderFrame = time -> flushSlider();
+
+    private void queueSlider(int cookie, int value) {
+        if (mPendingCookie != -1 && mPendingCookie != cookie) flushSlider();
+        if (mPendingCookie == -1) {
+            Choreographer.getInstance().postFrameCallback(mSliderFrame);
+        }
+        mPendingCookie = cookie;
+        mPendingValue = value;
+    }
+
+    private void cancelSlider() {
+        if (mPendingCookie == -1) return;
+        Choreographer.getInstance().removeFrameCallback(mSliderFrame);
+        mPendingCookie = -1;
+    }
+
+    private void flushSlider() {
+        if (mPendingCookie == -1) return;
+        int cookie = mPendingCookie;
+        int value = mPendingValue;
+        cancelSlider();
+        mPrefs.set(cookie, value);
+        applyToHal(cookie, value);
+        updateDiscardButtonState();
+    }
+
+    @Override
+    protected void onPause() {
+        flushSlider();
+        super.onPause();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -273,6 +311,7 @@ public class ColorSettingsActivity extends Activity {
         }
 
         card.setOnClickListener(v -> {
+            flushSlider();
             mPrefs.set(DisplayFeatureClient.COOKIE_GAMUT, gamutValue);
             applyToHal(DisplayFeatureClient.COOKIE_GAMUT, gamutValue);
             syncUiFromPrefs();
@@ -326,9 +365,7 @@ public class ColorSettingsActivity extends Activity {
                 int val = min + progress;
                 valueView.setText(formatValue(val, isGamma));
                 if (fromUser && !mUpdatingUi) {
-                    mPrefs.set(cookie, val);
-                    applyToHal(cookie, val);
-                    updateDiscardButtonState();
+                    queueSlider(cookie, val);
                 }
             }
 
@@ -336,7 +373,7 @@ public class ColorSettingsActivity extends Activity {
             public void onStartTrackingTouch(SeekBar seekBar) {}
 
             @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
+            public void onStopTrackingTouch(SeekBar seekBar) { flushSlider(); }
         });
 
         LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(
@@ -354,6 +391,7 @@ public class ColorSettingsActivity extends Activity {
     }
 
     private void onDiscardChanges() {
+        cancelSlider();
         mPrefs.resetAll();
         boolean ok = mClient.restoreDefaults();
         mHalWarning.setVisibility(ok ? View.GONE : View.VISIBLE);

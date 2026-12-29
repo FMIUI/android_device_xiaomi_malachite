@@ -620,3 +620,5 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     TypeFx \
     typefx-host
+
+DEVICE_PACKAGE_OVERLAYS += device/xiaomi/malachite/overlay-lineage

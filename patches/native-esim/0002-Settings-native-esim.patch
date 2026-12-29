@@ -1,9 +1,8 @@
-From 9b4846c8fc02991a16e4b2cbf4939fb2b5e63f7b Mon Sep 17 00:00:00 2001
-From: cmdr-chara <249489759+cmdr-chara@users.noreply.github.com>
-Date: Wed, 9 Sep 2026 22:02:08 +0200
-Subject: [PATCH] Expose shared SIM and eUICC selection in SIM settings
+From ba616086fd633e4a995aa3a96e043bfcc2c85799 Mon Sep 17 00:00:00 2001
+From: Zoro <techbloogeratharv@gmail.com>
+Date: Sun, 27 Dec 2026 14:35:29 +0000
+Subject: [PATCH] Settings: expose shared SIM and eUICC selection
 
-Change-Id: I295732d4dd30d83c251669b6de32e2f9eecdd560
 ---
  AndroidManifest.xml                           |  12 +
  res/values/esim_slot.xml                      |   5 +
@@ -12,17 +11,17 @@ Change-Id: I295732d4dd30d83c251669b6de32e2f9eecdd560
  .../network/MobileNetworkListScreen.kt        |   2 +-
  .../network/telephony/EsimSlotSelection.kt    |  38 +++
  .../SharedSimSlotDialogActivity.java          | 251 ++++++++++++++++++
- .../settings/spa/network/SimsSection.kt       |  34 ++-
- 8 files changed, 357 insertions(+), 10 deletions(-)
+ .../settings/spa/network/SimsSection.kt       |  35 ++-
+ 8 files changed, 357 insertions(+), 11 deletions(-)
  create mode 100644 res/values/esim_slot.xml
  create mode 100644 src/com/android/settings/network/telephony/EsimSlotSelection.kt
  create mode 100644 src/com/android/settings/network/telephony/SharedSimSlotDialogActivity.java
 
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index f4691b4c43e..0524822b10c 100644
+index 71af7e7..4ad9fbe 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
-@@ -943,6 +943,18 @@
+@@ -1049,6 +1049,18 @@
                         android:value="@string/menu_key_network"/>
          </activity>
  
@@ -43,7 +42,7 @@ index f4691b4c43e..0524822b10c 100644
              android:label="@string/wifi_hotspot_checkbox_text"
 diff --git a/res/values/esim_slot.xml b/res/values/esim_slot.xml
 new file mode 100644
-index 00000000000..32ec005296d
+index 0000000..32ec005
 --- /dev/null
 +++ b/res/values/esim_slot.xml
 @@ -0,0 +1,5 @@
@@ -53,7 +52,7 @@ index 00000000000..32ec005296d
 +    <bool name="config_mtk_euicc_slot_switch">false</bool>
 +</resources>
 diff --git a/res/xml/network_provider_sims_list.xml b/res/xml/network_provider_sims_list.xml
-index ee1f6b34289..dabe67de06c 100644
+index ee1f6b3..dabe67d 100644
 --- a/res/xml/network_provider_sims_list.xml
 +++ b/res/xml/network_provider_sims_list.xml
 @@ -25,6 +25,17 @@
@@ -75,7 +74,7 @@ index ee1f6b34289..dabe67de06c 100644
          android:key="add_sim"
          settings:isPreferenceVisible="false"
 diff --git a/src/com/android/settings/network/MobileNetworkListFragment.kt b/src/com/android/settings/network/MobileNetworkListFragment.kt
-index 59acade78ad..fa960a2284b 100644
+index 59acade..fa960a2 100644
 --- a/src/com/android/settings/network/MobileNetworkListFragment.kt
 +++ b/src/com/android/settings/network/MobileNetworkListFragment.kt
 @@ -27,10 +27,12 @@ import com.android.settings.SettingsActivity.EXTRA_FRAGMENT_ARG_KEY
@@ -111,10 +110,10 @@ index 59acade78ad..fa960a2284b 100644
  
      override fun getPreferenceScreenResId() = R.xml.network_provider_sims_list
 diff --git a/src/com/android/settings/network/MobileNetworkListScreen.kt b/src/com/android/settings/network/MobileNetworkListScreen.kt
-index 5303865a78f..99d7410838c 100644
+index 307ee06..e05cf8d 100644
 --- a/src/com/android/settings/network/MobileNetworkListScreen.kt
 +++ b/src/com/android/settings/network/MobileNetworkListScreen.kt
-@@ -77,7 +77,7 @@ open class MobileNetworkListScreen(context: Context) :
+@@ -85,7 +85,7 @@ open class MobileNetworkListScreen(context: Context) :
      override val keywords: Int
          get() = R.string.keywords_more_mobile_networks
  
@@ -125,7 +124,7 @@ index 5303865a78f..99d7410838c 100644
  
 diff --git a/src/com/android/settings/network/telephony/EsimSlotSelection.kt b/src/com/android/settings/network/telephony/EsimSlotSelection.kt
 new file mode 100644
-index 00000000000..ce01f025e42
+index 0000000..ce01f02
 --- /dev/null
 +++ b/src/com/android/settings/network/telephony/EsimSlotSelection.kt
 @@ -0,0 +1,38 @@
@@ -169,7 +168,7 @@ index 00000000000..ce01f025e42
 +}
 diff --git a/src/com/android/settings/network/telephony/SharedSimSlotDialogActivity.java b/src/com/android/settings/network/telephony/SharedSimSlotDialogActivity.java
 new file mode 100644
-index 00000000000..b7604c85813
+index 0000000..b7604c8
 --- /dev/null
 +++ b/src/com/android/settings/network/telephony/SharedSimSlotDialogActivity.java
 @@ -0,0 +1,251 @@
@@ -425,7 +424,7 @@ index 00000000000..b7604c85813
 +    }
 +}
 diff --git a/src/com/android/settings/spa/network/SimsSection.kt b/src/com/android/settings/spa/network/SimsSection.kt
-index d98129f6ab2..c5ea02187a4 100644
+index 33f151d..9542e37 100644
 --- a/src/com/android/settings/spa/network/SimsSection.kt
 +++ b/src/com/android/settings/spa/network/SimsSection.kt
 @@ -20,7 +20,6 @@ import android.content.Context
@@ -436,14 +435,15 @@ index d98129f6ab2..c5ea02187a4 100644
  import androidx.compose.material.icons.Icons
  import androidx.compose.material.icons.outlined.Add
  import androidx.compose.material.icons.outlined.SimCard
-@@ -34,13 +33,13 @@ import androidx.compose.ui.platform.LocalContext
+@@ -34,7 +33,6 @@ import androidx.compose.ui.platform.LocalContext
  import androidx.compose.ui.res.stringResource
  import androidx.lifecycle.compose.collectAsStateWithLifecycle
  import com.android.settings.R
 -import com.android.settings.Utils
+ import com.android.settings.network.SatelliteRepository
  import com.android.settings.network.SatelliteWarningDialogActivity
  import com.android.settings.network.SatelliteWarningDialogActivity.Companion.CUSTOM_CONTENT_BUTTON_NAME
- import com.android.settings.network.SatelliteWarningDialogActivity.Companion.CUSTOM_CONTENT_DESCRIPTION
+@@ -42,6 +40,7 @@ import com.android.settings.network.SatelliteWarningDialogActivity.Companion.CUS
  import com.android.settings.network.SatelliteWarningDialogActivity.Companion.CUSTOM_CONTENT_TITLE
  import com.android.settings.network.SubscriptionUtil
  import com.android.settings.network.telephony.MobileNetworkUtils
@@ -451,7 +451,7 @@ index d98129f6ab2..c5ea02187a4 100644
  import com.android.settings.network.telephony.SubscriptionActivationRepository
  import com.android.settings.network.telephony.SubscriptionRepository
  import com.android.settings.network.telephony.euicc.EuiccRepository
-@@ -62,6 +61,7 @@ fun SimsSection(subscriptionInfoList: List<SubscriptionInfo>) {
+@@ -63,6 +62,7 @@ fun SimsSection(subscriptionInfoList: List<SubscriptionInfo>) {
              SimPreference(subInfo)
          }
  
@@ -459,8 +459,8 @@ index d98129f6ab2..c5ea02187a4 100644
          AddSim()
      }
  }
-@@ -130,6 +130,24 @@ fun phoneNumber(subInfo: SubscriptionInfo): State<String?> {
-     }.collectAsStateWithLifecycle(initialValue = null)
+@@ -138,6 +138,24 @@ fun phoneNumber(subInfo: SubscriptionInfo): State<String?> {
+         .collectAsStateWithLifecycle(initialValue = null)
  }
  
 +@Composable
@@ -484,26 +484,34 @@ index d98129f6ab2..c5ea02187a4 100644
  @Composable
  private fun AddSim() {
      val context = LocalContext.current
-@@ -149,12 +167,14 @@ private fun AddSim() {
+@@ -156,7 +174,7 @@ private fun AddSim() {
+             model =
+                 object : PreferenceModel {
+                     override val title = stringResource(id = R.string.mobile_network_list_add_more)
+-                    override val enabled = { isEuiccAvailable }
++                    override val enabled = { isEuiccAvailable || EsimSlotSelection.isSupported(context) }
+                     override val icon = @Composable { SettingsIcon(Icons.Outlined.Add) }
+                     override val onClick = {
+                         if (isSatelliteSessionStarted) {
+@@ -171,12 +189,13 @@ private fun AddSim() {
      }
  }
  
 -fun startAddSimFlow(context: Context) = context.startActivity(getAddSimIntent())
 +fun startAddSimFlow(context: Context) = context.startActivity(getAddSimIntent(context))
  
--fun getAddSimIntent() = Intent(EuiccManager.ACTION_PROVISION_EMBEDDED_SUBSCRIPTION).apply {
--    setPackage(Utils.PHONE_PACKAGE_NAME)
--    putExtra(EuiccManager.EXTRA_FORCE_PROVISION, true)
--}
+-fun getAddSimIntent() =
+-    Intent(EuiccManager.ACTION_PROVISION_EMBEDDED_SUBSCRIPTION).apply {
+-        setPackage(Utils.PHONE_PACKAGE_NAME)
+-        putExtra(EuiccManager.EXTRA_FORCE_PROVISION, true)
 +fun getAddSimIntent(context: Context? = null): Intent =
 +    if (context != null && EsimSlotSelection.isSupported(context)) {
 +        EsimSlotSelection.addSimIntent(context)
 +    } else {
 +        EsimSlotSelection.standardAddSimIntent()
-+    }
+     }
  
- fun startSatelliteWarningDialogFlow(context: Context) = context.startActivity(getSatelliteWarningDialogIntent(context))
- 
+ fun startSatelliteWarningDialogFlow(context: Context) =
 -- 
-2.55.0
+2.43.0
 

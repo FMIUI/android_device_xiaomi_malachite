@@ -75,31 +75,38 @@ int main() {
 
     while (true) {
         if (poll(&pfd, 1, -1) < 0) {
-            if (errno != EINTR) PLOG(ERROR) << "poll failed";
-            continue;
+            if (errno == EINTR) continue;
+            PLOG(ERROR) << "poll failed";
+            return 1;
+        }
+        if (!(pfd.revents & POLLIN)) {
+            LOG(ERROR) << "charger display channel closed";
+            return 1;
         }
 
         ssize_t size = TEMP_FAILURE_RETRY(read(fd.get(), buf, sizeof(buf)));
-        if (size < 0) {
-            PLOG(ERROR) << "read failed";
-            continue;
+        if (size < 0 && errno == EAGAIN) continue;
+        if (size <= 0) {
+            LOG(ERROR) << "charger display read failed or reached EOF";
+            return 1;
         }
 
         // A read can return several events; base.length covers header and data.
         bool poweredOn = false;
         for (ssize_t offset = 0; offset + (ssize_t)sizeof(disp_event) <= size;) {
-            const auto* event = reinterpret_cast<const disp_event_resp*>(buf + offset);
-            if (event->base.length < sizeof(disp_event) ||
-                offset + (ssize_t)event->base.length > size) {
+            disp_event header;
+            memcpy(&header, buf + offset, sizeof(header));
+            if (header.length < sizeof(disp_event) ||
+                offset + (ssize_t)header.length > size) {
                 break;
             }
-            if (event->base.type == MI_DISP_EVENT_POWER &&
-                event->base.length >= sizeof(disp_event) + sizeof(uint32_t)) {
+            if (header.type == MI_DISP_EVENT_POWER &&
+                header.length >= sizeof(disp_event) + sizeof(uint32_t)) {
                 uint32_t state;
-                memcpy(&state, event->data, sizeof(state));
+                memcpy(&state, buf + offset + sizeof(header), sizeof(state));
                 poweredOn = state == kDpmsOn;
             }
-            offset += event->base.length;
+            offset += header.length;
         }
 
         if (poweredOn) {

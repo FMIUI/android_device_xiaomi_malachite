@@ -6,3 +6,7 @@ persist.sys.malachite.fp_lowlight u:object_r:malachite_fp_lowlight_prop:s0 exact
 
 # Boost charging switch, see fingerprint.te.
 persist.sys.malachite.boost_charge u:object_r:malachite_boost_charge_prop:s0 exact bool
+
+# Bypass charging switch and the state of its service, see fingerprint.te.
+sys.malachite.bypass_charge u:object_r:malachite_bypass_charge_prop:s0 exact bool
+init.svc.vendor.malachite_bypass u:object_r:malachite_bypass_state_prop:s0 exact string

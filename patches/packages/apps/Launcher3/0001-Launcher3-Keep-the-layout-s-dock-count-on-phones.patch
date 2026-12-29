@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zoro <techbloogeratharv@gmail.com>
+Date: Tue, 29 Dec 2026 09:46:39 +0000
+Subject: [PATCH] Launcher3: Keep the layout's dock count on phones
+
+The dock count came from the width of the tablet dock slots, so larger
+icons, such as the Nothing OS ones (1.15x), left a 5 column phone layout
+with 4 dock icons. Never go below the count of the chosen layout there.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/com/android/launcher3/deviceprofile/HotseatProfile.kt | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/launcher3/deviceprofile/HotseatProfile.kt b/src/com/android/launcher3/deviceprofile/HotseatProfile.kt
+index ef74a6f..9bc9fd8 100644
+--- a/src/com/android/launcher3/deviceprofile/HotseatProfile.kt
++++ b/src/com/android/launcher3/deviceprofile/HotseatProfile.kt
+@@ -177,12 +177,18 @@ data class HotseatProfile(
+                     }
+             }
+             // The bottom dock shows as many pinned apps as the width fits.
+-            val dockPinned =
++            val dockCapacity =
+                 PenguinDockMetrics.pinnedCapacity(
+                     deviceProperties.availableWidthPx,
+                     workspaceProfile.iconSizePx,
+                     inv.numDatabaseHotseatIcons,
+                 )
++            // Phones line the dock up with the workspace columns, so the grid's own count always
++            // fits. The capacity uses the wider tablet dock slots and drops an icon when icons
++            // are larger, as with Nothing OS icons.
++            val dockPinned =
++                if (deviceProperties.isLargeScreen) dockCapacity
++                else maxOf(dockCapacity, numShownHotseatIconsParam)
+             return recalculateGridHotseat(
+                     inv, hotseatProfileInitialValues, workspaceProfile, deviceProperties,
+                     panelCount, isScalableGrid, isVerticalBarLayout = false, dockPinned,
+-- 
+2.43.0
+

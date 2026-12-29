@@ -7,6 +7,7 @@
 
 #include <aidl/vendor/lineage/touch/BnHighTouchPollingRate.h>
 
+#include <android-base/unique_fd.h>
 #include <mutex>
 
 namespace aidl {
@@ -24,6 +25,7 @@ class HighTouchPollingRate : public BnHighTouchPollingRate {
   private:
     void reapplyWhileDisplayOn();
 
+    android::base::unique_fd mWake;
     std::mutex mLock;
     bool mEnabled = false;
 };

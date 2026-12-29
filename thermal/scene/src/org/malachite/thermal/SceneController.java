@@ -73,6 +73,9 @@ final class SceneController {
     private final int[] mValues;
     private final int mForeground, mScreen, mCall;
     private int mWritten = -1;
+    // Only the handler accesses the input vector and its cached result.
+    private boolean mSceneDirty = true;
+    private int mDesired;
     private final Object mForegroundLock = new Object();
     private boolean mForegroundPending;
     private final Runnable mUpdateForeground = this::updateForeground;
@@ -213,7 +216,10 @@ final class SceneController {
     }
 
     private void set(int element, int value) {
-        if (element >= 0) mValues[element] = value;
+        if (element >= 0 && mValues[element] != value) {
+            mValues[element] = value;
+            mSceneDirty = true;
+        }
     }
 
     /** Stock SwitchProcessor.mapToThermalId with its default policies. */
@@ -237,7 +243,12 @@ final class SceneController {
     }
 
     private void apply() {
-        int id = mapToThermalId(mTree.match(mValues));
+        if (mSceneDirty) {
+            mDesired = mapToThermalId(mTree.match(mValues));
+            mSceneDirty = false;
+        }
+        // A failed write must still be retried on the next unchanged event.
+        int id = mDesired;
         if (id == mWritten) return;
         try (FileWriter writer = new FileWriter(SCONFIG)) {
             writer.write(Integer.toString(id));

@@ -308,6 +308,10 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     vendor.charger_backlight.malachite
 
+# Bypass charging switch (charger/)
+PRODUCT_PACKAGES += \
+    vendor.malachite_bypass
+
 # HotwordEnrollement
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/configs/permissions/privapp-permissions-hotword.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-hotword.xml

@@ -25,3 +25,7 @@ allow vendor_init vendor_display_vendor_data_file:dir create_dir_perms;
 
 # init.mt6878.power.rc applies the boost charging switch (Settings > Battery).
 get_prop(vendor_init, malachite_boost_charge_prop)
+
+# vendor.malachite_bypass.rc starts and stops bypass charging.
+get_prop(vendor_init, malachite_bypass_charge_prop)
+get_prop(vendor_init, malachite_bypass_state_prop)

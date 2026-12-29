@@ -16,7 +16,9 @@
 #include <android/looper.h>
 #include <android/sensor.h>
 
+#include <cerrno>
 #include <poll.h>
+#include <unistd.h>
 #include <sys/ioctl.h>
 #include <atomic>
 #include <cstdlib>
@@ -180,32 +182,56 @@ static void aodBrightnessLoop() {
         }
         int rc = poll(&pfd, 1, timeoutMs);
         if (rc < 0) {
+            if (errno == EINTR) continue;
+            PLOG(ERROR) << "AOD brightness: display poll failed";
+            std::this_thread::sleep_for(std::chrono::seconds(1));
             continue;
         }
         if (rc > 0) {
-            char buf[256];
-            ssize_t size = read(fd.get(), buf, sizeof(buf));
-            if (size < (ssize_t)(sizeof(disp_event) + sizeof(int))) {
+            if (!(pfd.revents & POLLIN)) {
+                LOG(ERROR) << "AOD brightness: display event channel unavailable";
+                std::this_thread::sleep_for(std::chrono::seconds(1));
                 continue;
             }
-            disp_event_resp* ev = (disp_event_resp*)buf;
-            int value;
-            memcpy(&value, ev->data, sizeof(value));
-            if (ev->base.type == MI_DISP_EVENT_POWER) {
-                bool wasDoze = doze;
-                power = value;
-                doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
-                if (!doze) {
-                    applied = -1;
-                    pending = -1;
-                } else if (!wasDoze) {
-                    applied = -1;
-                    pending = -1;
-                    retries = 25;
-                }
-            } else if (ev->base.type == MI_DISP_EVENT_BACKLIGHT) {
-                backlight = value;
+            char buf[1024];
+            ssize_t size = TEMP_FAILURE_RETRY(read(fd.get(), buf, sizeof(buf)));
+            if (size < 0 && errno == EAGAIN) continue;
+            if (size <= 0) {
+                LOG(ERROR) << "AOD brightness: display event stream closed";
+                std::this_thread::sleep_for(std::chrono::seconds(1));
+                continue;
             }
+            // A single read can contain POWER and BACKLIGHT in either order.
+            // Fold all complete records before issuing a single brightness request.
+            size_t left = static_cast<size_t>(size);
+            const char* cursor = buf;
+            bool changed = false;
+            while (left >= sizeof(disp_event)) {
+                disp_event event;
+                memcpy(&event, cursor, sizeof(event));
+                if (event.length < sizeof(event) || event.length > left) break;
+                if (event.length >= sizeof(event) + sizeof(int)) {
+                    int value;
+                    memcpy(&value, cursor + sizeof(event), sizeof(value));
+                    if (event.type == MI_DISP_EVENT_POWER) {
+                        bool wasDoze = doze;
+                        power = value;
+                        doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
+                        if (!doze || !wasDoze) {
+                            applied = -1;
+                            pending = -1;
+                            retries = doze ? 25 : 0;
+                        }
+                        changed = true;
+                    } else if (event.type == MI_DISP_EVENT_BACKLIGHT) {
+                        backlight = value;
+                        changed = true;
+                    }
+                }
+                cursor += event.length;
+                left -= event.length;
+            }
+            if (!changed) continue;
         } else if (applied < 0 && retries > 0) {
             retries--;
         }
@@ -605,6 +631,9 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
 
     // A thread waits to light the spot until the panel has left the AOD mode.
     bool lightPending_ = false;
+    // Protected by fodLock_. A release and a new press can both happen
+    // between two polls of the previous worker.
+    unsigned long long lightGeneration_ = 0;
 
     static int readDynamicFps() {
         std::string content;
@@ -628,7 +657,8 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             return;
         }
         lightPending_ = true;
-        std::thread([this]() {
+        const auto generation = ++lightGeneration_;
+        std::thread([this, generation]() {
             using namespace std::chrono;
             const auto start = steady_clock::now();
             auto stableSince = start;
@@ -642,7 +672,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
                     stableSince = now;
                 }
                 std::lock_guard<std::mutex> lock(fodLock_);
-                if (!lightPending_) {
+                if (!lightPending_ || generation != lightGeneration_) {
                     return;
                 }
                 if ((!framePressed_ && !touchPressed_) || !fodEnabled_) {
@@ -651,7 +681,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
                 }
                 bool framework = framePressed_ ||
                                  now - start >= milliseconds(AOD_EXIT_FRAMEWORK_WAIT_MS);
-                bool modeReady = fps != AOD_FPS &&
+                bool modeReady = fps > 0 && fps != AOD_FPS &&
                                  now - stableSince >= milliseconds(AOD_EXIT_STABLE_MS);
                 bool timedOut = now - start >= milliseconds(AOD_EXIT_MAX_WAIT_MS);
                 if ((framework && modeReady) || timedOut) {

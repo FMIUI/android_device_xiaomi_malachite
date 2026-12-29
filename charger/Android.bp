@@ -16,3 +16,15 @@ cc_binary {
         "malachite_mi_disp_headers",
     ],
 }
+
+// Bypass charging, while the switch in Settings > Battery is on.
+cc_binary {
+    name: "vendor.malachite_bypass",
+    vendor: true,
+    srcs: ["bypass_charging.cpp"],
+    init_rc: ["vendor.malachite_bypass.rc"],
+    shared_libs: [
+        "libbase",
+        "libcutils",
+    ],
+}

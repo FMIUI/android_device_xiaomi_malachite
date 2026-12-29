@@ -1,0 +1,35 @@
+From 811b955b0b216716e5389178a438b8dbb284babb Mon Sep 17 00:00:00 2001
+From: Zoro <malachite@localhost>
+Date: Tue, 29 Dec 2026 08:29:32 +0000
+Subject: [PATCH] SettingsGoogle: battery: show the malachite charging switches
+
+---
+ .../apps/Settings/res/xml/power_usage_summary.xml    | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/overlay/no-rro/packages/apps/Settings/res/xml/power_usage_summary.xml b/overlay/no-rro/packages/apps/Settings/res/xml/power_usage_summary.xml
+index 614724a..724c566 100644
+--- a/overlay/no-rro/packages/apps/Settings/res/xml/power_usage_summary.xml
++++ b/overlay/no-rro/packages/apps/Settings/res/xml/power_usage_summary.xml
+@@ -97,6 +97,18 @@
+             android:title="@*lineageos.platform:string/charging_speed"
+             settings:controller="com.android.settings.fuelgauge.ChargingSpeedPreferenceController"
+             settings:requiresService="lineagehealth"/>
++
++        <SwitchPreferenceCompat
++            android:key="malachite_bypass_charging"
++            android:title="@string/malachite_bypass_charging_title"
++            android:summary="@string/malachite_bypass_charging_summary"
++            settings:controller="com.android.settings.fuelgauge.BypassChargingPreferenceController" />
++
++        <SwitchPreferenceCompat
++            android:key="malachite_boost_charging"
++            android:title="@string/malachite_boost_charging_title"
++            android:summary="@string/malachite_boost_charging_summary"
++            settings:controller="com.android.settings.fuelgauge.BoostChargingPreferenceController" />
+     </com.android.settingslib.widget.UntitledPreferenceCategory>
+ 
+     <com.android.settingslib.widget.UntitledPreferenceCategory
+-- 
+2.43.0
+

@@ -8,3 +8,8 @@ system_public_prop(malachite_fp_lowlight_prop)
 # Boost charging switch (Settings > Battery), set by Settings and applied by the
 # vendor init (init.mt6878.power.rc).
 system_public_prop(malachite_boost_charge_prop)
+
+# Bypass charging switch (Settings > Battery), see charger/vendor.malachite_bypass.rc.
+system_public_prop(malachite_bypass_charge_prop)
+# init.svc state of its service: init sets it, Settings reads it.
+system_public_prop(malachite_bypass_state_prop)

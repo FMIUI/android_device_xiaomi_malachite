@@ -1,0 +1,17 @@
+# Bypass charging switch (Settings > Battery). Not persistent: a reboot always
+# goes back to normal charging.
+service vendor.malachite_bypass /vendor/bin/vendor.malachite_bypass
+    user root
+    group system
+    disabled
+    oneshot
+
+on property:sys.malachite.bypass_charge=true
+    start vendor.malachite_bypass
+
+on property:sys.malachite.bypass_charge=false
+    stop vendor.malachite_bypass
+
+# However it ended, charge again.
+on property:init.svc.vendor.malachite_bypass=stopped
+    write /sys/class/power_supply/battery/smart_chg 2

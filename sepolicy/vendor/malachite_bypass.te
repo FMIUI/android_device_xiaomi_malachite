@@ -1,0 +1,12 @@
+# Bypass charging (charger/bypass_charging.cpp).
+type malachite_bypass, domain;
+type malachite_bypass_exec, exec_type, vendor_file_type, file_type;
+
+init_daemon_domain(malachite_bypass)
+
+# The battery supply can carry either label, usb/online is sysfs_power_supply.
+r_dir_file(malachite_bypass, sysfs_batteryinfo)
+allow malachite_bypass { sysfs_batteryinfo sysfs_power_supply }:file w_file_perms;
+r_dir_file(malachite_bypass, sysfs_power_supply)
+
+allow malachite_bypass self:netlink_kobject_uevent_socket create_socket_perms_no_ioctl;

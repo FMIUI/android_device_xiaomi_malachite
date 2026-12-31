@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Local manifest for POCO X7 (malachite) on Shinkai heptakaideka (Android 17).
+<!-- Local manifest for POCO X7 (malachite) on Shinkai heptakaideka-deuteros (Android 17 QPR2).
      Copy to .repo/local_manifests/malachite.xml, then repo sync. -->
 <manifest>
   <remote name="fmiui" fetch="https://github.com/FMIUI/" />
 
-  <project path="device/xiaomi/malachite" name="android_device_xiaomi_malachite" remote="fmiui" revision="shinkai" />
+  <project path="device/xiaomi/malachite" name="android_device_xiaomi_malachite" remote="fmiui" revision="shinkai-qpr2" />
   <!-- kernel: FMIUI fork (30 Hz AOD panel modules + torch dimming) -->
   <project path="device/xiaomi/malachite-kernel" name="android_device_xiaomi_malachite-kernel" remote="fmiui" revision="lineage-24.0" />
   <!-- haptics: FMIUI fork of LineageOS QTI vibrator HAL (max_ram_effect, click_ram_effect) -->

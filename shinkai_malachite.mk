@@ -33,6 +33,7 @@ PRODUCT_GMS_CLIENTID_BASE := android-xiaomi
 
 # Shinkai
 SHINKAI_MAINTAINER := Zoro
+SHINKAI_MAINTAINER_URL := http://t.me/JarvisAfterFriday
 WITH_GMS := true
 
 # DEBUG-DEBUGGABLE: keep userdebug debuggable so adb works at boot

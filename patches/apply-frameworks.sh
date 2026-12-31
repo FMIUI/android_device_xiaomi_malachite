@@ -39,9 +39,7 @@ apply_series() {
     history+=$'\n'"$S"
   done
 }
-# SettingsGoogle (EvoX) replaces the battery page of Settings with its own copy.
-for T in frameworks/base frameworks/native frameworks/av packages/apps/Settings \
-    vendor/unbundled_google/packages/SettingsGoogle; do
+for T in frameworks/base frameworks/native frameworks/av packages/apps/Settings; do
   apply_series "$T" "$D/$T"/*.patch
 done
 # Native shared SIM slot 2 / eUICC selection (calls IMtkRadioExModem/slot2 MIPC_SET_ESIM_STATE)

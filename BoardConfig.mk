@@ -270,10 +270,13 @@ include vendor/xiaomi/malachite/BoardConfigVendor.mk
 -include vendor/malachite-extras/BoardConfigExtras.mk
 
 # Android 17 core fixes for the malachite blobs (displayservice HIDL), re-applied on every build
-MALACHITE_CORE_PATCHED := $(shell bash device/xiaomi/malachite/patches/apply-core.sh)
+MALACHITE_CORE_PATCHED := $(shell bash device/xiaomi/malachite/patches/apply-core.sh || echo malachite-core-failed)
+ifneq ($(findstring malachite-core-failed,$(MALACHITE_CORE_PATCHED)),)
+$(error Malachite core setup failed. Check apply-core.sh diagnostics above)
+endif
 
 # Framework patches (TypeFx, Dolby Vision reporting), re-applied on every build
-MALACHITE_FW_PATCHED := $(shell bash device/xiaomi/malachite/patches/apply-frameworks.sh)
+MALACHITE_FW_PATCHED := $(shell bash device/xiaomi/malachite/patches/apply-frameworks.sh || echo malachite-patch-failed)
 ifneq ($(findstring malachite-patch-failed,$(MALACHITE_FW_PATCHED)),)
 $(error $(MALACHITE_FW_PATCHED). Refresh that patch for the synced source)
 endif

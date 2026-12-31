@@ -508,7 +508,8 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     init.mt6878.thermal.rc \
     MalachiteThermalScene \
-    MalachiteColor
+    MalachiteColor \
+    MalachiteBtLowLatency
 
 PRODUCT_COPY_FILES += \
     $(call find-copy-subdir-files,*,$(DEVICE_PATH)/configs/mi_thermal/,$(TARGET_COPY_OUT_VENDOR)/etc) \

@@ -617,7 +617,9 @@ PRODUCT_PACKAGES += \
     com.mediatek.ims.config.xml
 
 # OTA: point the updater at FMIUI/FMIUI-shinkai-ota
-PRODUCT_PACKAGES += UpdaterOverlayMalachite
+PRODUCT_PACKAGES += \
+    UpdaterOverlayMalachite \
+    MalachiteNoHintPixelLauncherOverlay
 
 # TypeFx: typing animations and deletion particles in every text field, loaded from the
 # installed (updatable, presigned) TypeFx app

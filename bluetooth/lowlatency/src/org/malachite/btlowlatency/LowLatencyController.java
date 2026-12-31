@@ -368,15 +368,22 @@ final class LowLatencyController {
         }
     }
 
+    private BluetoothDevice getActiveA2dpDevice() {
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        if (adapter == null) return null;
+        List<BluetoothDevice> active = adapter.getActiveDevices(BluetoothProfile.A2DP);
+        return (active != null && !active.isEmpty()) ? active.get(0) : null;
+    }
+
     private String getActiveMac() {
         if (mA2dp == null) return null;
-        BluetoothDevice dev = mA2dp.getActiveDevice();
+        BluetoothDevice dev = getActiveA2dpDevice();
         return dev != null ? normMac(dev.getAddress()) : null;
     }
 
     private void applyForActiveDevice() {
         if (!mLowLatencyActive || mA2dp == null) return;
-        BluetoothDevice device = mA2dp.getActiveDevice();
+        BluetoothDevice device = getActiveA2dpDevice();
         if (device == null) return;
         String mac = normMac(device.getAddress());
         if (!mEnabledMacs.contains(mac)) {

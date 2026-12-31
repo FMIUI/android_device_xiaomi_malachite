@@ -1,4 +1,4 @@
-From 74b06adab94cc7e6b1f35e172c34640a7f02a2b3 Mon Sep 17 00:00:00 2001
+From 7a5623c14e41cadeda5e5ccaeab943359d16f26f Mon Sep 17 00:00:00 2001
 From: Zoro <techbloogeratharv@gmail.com>
 Date: Fri, 25 Dec 2026 06:20:52 +0000
 Subject: [PATCH] SystemUI: add optional toggles to hide gesture pill and back
@@ -7,7 +7,8 @@ Subject: [PATCH] SystemUI: add optional toggles to hide gesture pill and back
 ---
  .../navigationbar/gestural/BackPanel.kt       | 44 +++++++++++++++++
  .../gestural/NavigationHandle.java            | 48 +++++++++++++++++++
- 2 files changed, 92 insertions(+)
+ .../QuickswitchOrientedNavHandle.java         |  3 ++
+ 3 files changed, 95 insertions(+)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/navigationbar/gestural/BackPanel.kt b/packages/SystemUI/src/com/android/systemui/navigationbar/gestural/BackPanel.kt
 index 138ac8668..a407b3bfe 100644
@@ -86,7 +87,7 @@ index 138ac8668..a407b3bfe 100644
          val farCorner = backgroundFarCornerRadius.pos
          val halfHeight = backgroundHeight.pos / 2
 diff --git a/packages/SystemUI/src/com/android/systemui/navigationbar/gestural/NavigationHandle.java b/packages/SystemUI/src/com/android/systemui/navigationbar/gestural/NavigationHandle.java
-index 1b985d20c..1d3891eee 100644
+index 1b985d20c..59745d517 100644
 --- a/packages/SystemUI/src/com/android/systemui/navigationbar/gestural/NavigationHandle.java
 +++ b/packages/SystemUI/src/com/android/systemui/navigationbar/gestural/NavigationHandle.java
 @@ -20,10 +20,16 @@ import android.animation.ArgbEvaluator;
@@ -111,7 +112,7 @@ index 1b985d20c..1d3891eee 100644
      private boolean mRequiresInvalidate;
      private boolean mShrink;
 +    private static final String NAVIGATION_BAR_HINT = "navigation_bar_hint";
-+    private boolean mShowHint = true;
++    protected boolean mShowHint = true;
 +    private final ContentObserver mHintObserver = new ContentObserver(
 +            new Handler(Looper.getMainLooper())) {
 +        @Override
@@ -169,6 +170,20 @@ index 1b985d20c..1d3891eee 100644
  
          // Draw that bar
          int navHeight = getHeight();
+diff --git a/packages/SystemUI/src/com/android/systemui/navigationbar/gestural/QuickswitchOrientedNavHandle.java b/packages/SystemUI/src/com/android/systemui/navigationbar/gestural/QuickswitchOrientedNavHandle.java
+index b55de279d..84290cbce 100644
+--- a/packages/SystemUI/src/com/android/systemui/navigationbar/gestural/QuickswitchOrientedNavHandle.java
++++ b/packages/SystemUI/src/com/android/systemui/navigationbar/gestural/QuickswitchOrientedNavHandle.java
+@@ -40,6 +40,9 @@ public class QuickswitchOrientedNavHandle extends NavigationHandle {
+ 
+     @Override
+     protected void onDraw(Canvas canvas) {
++        if (!mShowHint) {
++            return;
++        }
+         canvas.drawRoundRect(computeHomeHandleBounds(), mRadius, mRadius, mPaint);
+     }
+ 
 -- 
 2.43.0
 

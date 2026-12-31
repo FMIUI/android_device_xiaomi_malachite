@@ -11,7 +11,8 @@
 #include <fcntl.h>
 #include <sys/ioctl.h>
 
-#include <atomic>
+#include <condition_variable>
+#include <mutex>
 #include <chrono>
 #include <thread>
 
@@ -47,19 +48,46 @@ static void sendTouchDoubleTap(bool enabled) {
     }
 }
 
-static void setTouchDoubleTap(bool enabled) {
-    static std::atomic<int> generation{0};
-    int gen = ++generation;
-    sendTouchDoubleTap(enabled);
-    std::thread([enabled, gen]() {
+// Keep at most one retry worker. Serialize the generation check and the
+// actual ioctl with immediate updates so a stale retry cannot win the race.
+struct DoubleTapState {
+    std::mutex lock;
+    std::condition_variable changed;
+    unsigned long long generation = 0;
+    bool enabled = false;
+    bool running = false;
+};
+
+static void retryDoubleTap(DoubleTapState* state) {
+    std::unique_lock<std::mutex> guard(state->lock);
+    for (;;) {
+        const auto generation = state->generation;
         for (int delay : {5, 10, 15, 30}) {
-            std::this_thread::sleep_for(std::chrono::seconds(delay));
-            if (generation != gen) {
-                return;
-            }
-            sendTouchDoubleTap(enabled);
+            if (state->changed.wait_for(guard, std::chrono::seconds(delay), [&] {
+                    return state->generation != generation;
+                })) break;
+            sendTouchDoubleTap(state->enabled);
         }
-    }).detach();
+        if (state->generation == generation) {
+            state->running = false;
+            return;
+        }
+    }
+}
+
+static void setTouchDoubleTap(bool enabled) {
+    // HAL process lifetime. A detached worker can outlive static destruction.
+    static auto* const state = new DoubleTapState;
+    std::lock_guard<std::mutex> guard(state->lock);
+    ++state->generation;
+    state->enabled = enabled;
+    sendTouchDoubleTap(enabled);
+    if (state->running) {
+        state->changed.notify_one();
+    } else {
+        state->running = true;
+        std::thread(retryDoubleTap, state).detach();
+    }
 }
 
 using ::aidl::android::hardware::power::Mode;

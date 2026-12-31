@@ -1,8 +1,12 @@
-From 7ab20262b5233f01ec123792569b7f62af4edc4c Mon Sep 17 00:00:00 2001
+From 5aa837e5123cb72f8f610e0da4334db245e59396 Mon Sep 17 00:00:00 2001
 From: Zoro <techbloogeratharv@gmail.com>
-Date: Sun, 27 Dec 2026 14:35:20 +0000
+Date: Sat, 19 Dec 2026 13:36:08 +0000
 Subject: [PATCH] Settings: battery: add a boost charging switch
 
+Show HyperOS's "Boost charging speed" in Battery (malachite only:
+this patch is applied by its device tree). It is off by default and
+stores persist.sys.malachite.boost_charge, which the device applies to
+the charger driver (low battery fast charge).
 ---
  res/values/malachite_strings.xml              |  4 ++
  res/xml/power_usage_summary.xml               |  6 +++
@@ -24,22 +28,22 @@ index 4d09b94..d9f1ee5 100644
 +    <string name="malachite_boost_charging_summary">Charges faster, most at low battery. The phone may get warm.</string>
  </resources>
 diff --git a/res/xml/power_usage_summary.xml b/res/xml/power_usage_summary.xml
-index 54e08ff..d7c0877 100644
+index 4cbfbef..08e310b 100644
 --- a/res/xml/power_usage_summary.xml
 +++ b/res/xml/power_usage_summary.xml
-@@ -95,6 +95,12 @@
-             android:title="@*lineageos.platform:string/charging_speed"
-             settings:controller="com.android.settings.fuelgauge.ChargingSpeedPreferenceController"
-             settings:requiresService="lineagehealth" />
-+
-+        <SwitchPreferenceCompat
-+            android:key="boost_charging"
-+            android:title="@string/boost_charging_title"
-+            android:summary="@string/boost_charging_summary"
-+            settings:controller="com.android.settings.fuelgauge.BoostChargingPreferenceController" />
-     </com.android.settingslib.widget.UntitledPreferenceCategory>
+@@ -99,6 +99,12 @@
+         android:title="@*android:string/charging_speed"
+         settings:controller="com.android.settings.fuelgauge.ChargingSpeedPreferenceController" />
  
-     <com.android.settingslib.widget.UntitledPreferenceCategory
++    <SwitchPreferenceCompat
++        android:key="malachite_boost_charging"
++        android:title="@string/malachite_boost_charging_title"
++        android:summary="@string/malachite_boost_charging_summary"
++        settings:controller="com.android.settings.fuelgauge.BoostChargingPreferenceController" />
++
+     <com.android.settingslib.widget.FooterPreference
+         android:key="power_usage_footer"
+         android:title="@string/battery_footer_summary"
 diff --git a/src/com/android/settings/fuelgauge/BoostChargingPreferenceController.java b/src/com/android/settings/fuelgauge/BoostChargingPreferenceController.java
 new file mode 100644
 index 0000000..ed8f198

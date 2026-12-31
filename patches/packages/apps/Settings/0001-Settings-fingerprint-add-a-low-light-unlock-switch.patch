@@ -1,8 +1,12 @@
-From 473c1739faa9c1dec4bff7570449cc20bfc2d10b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Zoro <techbloogeratharv@gmail.com>
-Date: Sun, 27 Dec 2026 14:35:19 +0000
+Date: Fri, 18 Dec 2026 15:19:59 +0000
 Subject: [PATCH] Settings: fingerprint: add a low light unlock switch
 
+On UDFPS devices, show a "Low light fingerprint unlock" switch in
+the fingerprint unlock category. It is off by default and stores
+persist.sys.malachite.fp_lowlight, which the malachite fingerprint
+HAL reads before it lights the dimmer spot in the dark.
 ---
  res/values/malachite_strings.xml              | 10 ++++++++
  res/xml/security_settings_fingerprint.xml     |  6 +++++
@@ -27,24 +31,24 @@ index 0000000..4d09b94
 +    <string name="security_settings_low_light_unlock_udfps_description">Use a dimmer fingerprint light in the dark. Unlocking may be less reliable.</string>
 +</resources>
 diff --git a/res/xml/security_settings_fingerprint.xml b/res/xml/security_settings_fingerprint.xml
-index 1d7e90a..5a63c73 100644
+index 9652958..d12aade 100644
 --- a/res/xml/security_settings_fingerprint.xml
 +++ b/res/xml/security_settings_fingerprint.xml
-@@ -82,6 +82,12 @@
+@@ -81,6 +81,12 @@
+             settings:keywords="@string/security_settings_screen_off_unlock_udfps_keywords"
              settings:controller="com.android.settings.biometrics.fingerprint.FingerprintSettingsScreenOffUnlockUdfpsPreferenceController"
              settings:isPreferenceVisible="false"/>
- 
++
 +        <com.android.settingslib.RestrictedSwitchPreference
 +            android:key="security_settings_low_light_unlock_udfps"
 +            android:title="@string/security_settings_low_light_unlock_udfps_title"
 +            android:summary="@string/security_settings_low_light_unlock_udfps_description"
 +            settings:isPreferenceVisible="false"/>
-+
-         <org.evolution.settings.preferences.SystemSettingSwitchPreference
-             android:key="fingerprint_lockout"
-             android:title="@string/fingerprint_lockout_title"
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
 diff --git a/src/com/android/settings/biometrics/fingerprint/FingerprintSettings.java b/src/com/android/settings/biometrics/fingerprint/FingerprintSettings.java
-index aa1c9e6..f58aebd 100644
+index d0b908c..28951ff 100644
 --- a/src/com/android/settings/biometrics/fingerprint/FingerprintSettings.java
 +++ b/src/com/android/settings/biometrics/fingerprint/FingerprintSettings.java
 @@ -52,6 +52,7 @@ import android.hardware.fingerprint.FingerprintSensorPropertiesInternal;
@@ -55,7 +59,7 @@ index aa1c9e6..f58aebd 100644
  import android.os.UserHandle;
  import android.os.UserManager;
  import android.text.InputFilter;
-@@ -296,6 +297,11 @@ public class FingerprintSettings extends SubSettings {
+@@ -291,6 +292,11 @@ public class FingerprintSettings extends SubSettings {
          @VisibleForTesting
          static final String KEY_SCREEN_OFF_FINGERPRINT_UNLOCK =
                  "security_settings_screen_off_unlock_udfps";
@@ -67,7 +71,7 @@ index aa1c9e6..f58aebd 100644
          private static final String KEY_FINGERPRINTS_ENROLLED_CATEGORY =
                  "security_settings_fingerprints_enrolled";
          @VisibleForTesting
-@@ -969,12 +975,31 @@ public class FingerprintSettings extends SubSettings {
+@@ -956,12 +962,31 @@ public class FingerprintSettings extends SubSettings {
              } else if (screenOffUnlockUdfps() && isScreenOffUnlcokSupported()) {
                  setupFingerprintUnlockCategoryPreferencesForScreenOffUnlock();
              }

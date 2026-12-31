@@ -21,6 +21,6 @@
   <project path="device/mediatek/sepolicy_vndr" name="android_device_mediatek_sepolicy_vndr" remote="fmiui" revision="lineage-24.0" />
   <remove-project path="vendor/mediatek/ims" optional="true" />
   <project path="vendor/mediatek/ims" name="android_vendor_mediatek_ims" remote="fmiui" revision="lineage-24.0" />
-  <project path="hardware/dolby" name="android_hardware_dolby" remote="fmiui" revision="lineage-24.0" />
+  <project path="hardware/dolby" name="android_hardware_dolby" remote="fmiui" revision="evo-cmb2" />
   <remove-project path="packages/apps/DolbyAtmos" />
 </manifest>

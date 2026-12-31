@@ -1,6 +1,6 @@
-From 671cd60ffa3b7ea486d5fff1917ed3dc495e414a Mon Sep 17 00:00:00 2001
-From: Zoro <techbloogeratharv@gmail.com>
-Date: Sun, 27 Dec 2026 14:34:43 +0000
+From 2012cd28c9059df7a76592330593780568adf372 Mon Sep 17 00:00:00 2001
+From: malachite <malachite@localhost>
+Date: Thu, 31 Dec 2026 07:30:19 +0000
 Subject: [PATCH] TypeFx: run the installed TypeFx module in every text field
 
 ---
@@ -9,19 +9,19 @@ Subject: [PATCH] TypeFx: run the installed TypeFx module in every text field
  .../view/inputmethod/InputMethodManager.java  |  51 +++++
  core/java/android/widget/TextView.java        |  13 ++
  .../internal/widget/typefx/TypeFx.java        | 207 ++++++++++++++++++
- core/res/res/values/config.xml                |   8 +
- core/res/res/values/symbols.xml               |   4 +
+ core/res/res/values/config.xml                |  10 +-
+ core/res/res/values/symbols.xml               |   5 +-
  .../android/server/typefx/TypeFxService.java  | 127 +++++++++++
  .../java/com/android/server/SystemServer.java |   9 +
- 9 files changed, 452 insertions(+)
+ 9 files changed, 453 insertions(+), 2 deletions(-)
  create mode 100644 core/java/com/android/internal/widget/typefx/TypeFx.java
  create mode 100644 services/core/java/com/android/server/typefx/TypeFxService.java
 
 diff --git a/core/java/android/app/ActivityThread.java b/core/java/android/app/ActivityThread.java
-index 436a30710..b6ff8a7d9 100644
+index c12d23092..793c5dc4c 100644
 --- a/core/java/android/app/ActivityThread.java
 +++ b/core/java/android/app/ActivityThread.java
-@@ -8698,6 +8698,10 @@ public final class ActivityThread extends ClientTransactionHandler
+@@ -8641,6 +8641,10 @@ public final class ActivityThread extends ClientTransactionHandler
                  throw new RuntimeException(
                      "Exception thrown in onCreate() of " + data.instrumentationName, e);
              }
@@ -184,7 +184,7 @@ index 22b380f37..0d75fd56d 100644
              return;
          }
 diff --git a/core/java/android/widget/TextView.java b/core/java/android/widget/TextView.java
-index 97dfceabe..abb3b24fe 100644
+index d602cb87c..0521852d9 100644
 --- a/core/java/android/widget/TextView.java
 +++ b/core/java/android/widget/TextView.java
 @@ -255,6 +255,7 @@ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
@@ -195,7 +195,7 @@ index 97dfceabe..abb3b24fe 100644
  import com.android.text.flags.Flags;
  
  import libcore.util.EmptyArray;
-@@ -9256,6 +9257,18 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
+@@ -9238,6 +9239,18 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
  
      @Override
      protected void onDraw(Canvas canvas) {
@@ -428,12 +428,14 @@ index 000000000..fd3858e8c
 +    }
 +}
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
-index 5e3ba6786..6c866d8e4 100644
+index 08aee0716..d265f2ef3 100644
 --- a/core/res/res/values/config.xml
 +++ b/core/res/res/values/config.xml
-@@ -8622,5 +8622,13 @@
-          Enable only where the display stack independently enforces safe operation. -->
-     <bool name="config_allowHbmWithoutTimeLimit">false</bool>
+@@ -8593,5 +8593,13 @@
+ 
+     <!-- Whether the device enables the Wear Activity Prewarming Service -->
+     <bool name="config_enableWearActivityPrewarmingService">false</bool>
+-</resources>
  
 +    <!-- TypeFx: package of the TypeFx app (an Xposed module) whose typing effects run in every
 +         app, loaded from wherever it is installed. It must be a system app (updates are
@@ -443,22 +445,21 @@ index 5e3ba6786..6c866d8e4 100644
 +    <!-- TypeFx: SHA-256 digests (lowercase hex) of the signing certificates accepted for
 +         config_typeFxPackage. -->
 +    <string-array name="config_typeFxCertificates" translatable="false" />
- </resources>
- 
++</resources>
 diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
-index 3cc8625e9..225c5b571 100644
+index 3eb56bc1a..7846af673 100644
 --- a/core/res/res/values/symbols.xml
 +++ b/core/res/res/values/symbols.xml
-@@ -6929,5 +6929,9 @@
+@@ -6919,5 +6919,8 @@
  
-   <!-- HBM with no time limit -->
-   <java-symbol type="bool" name="config_allowHbmWithoutTimeLimit" />
-+
+   <!-- Whether the device enables the Wear Activity Prewarming Service -->
+   <java-symbol type="bool" name="config_enableWearActivityPrewarmingService" />
+-</resources>
+ 
 +  <!-- TypeFx -->
 +  <java-symbol type="string" name="config_typeFxPackage" />
 +  <java-symbol type="array" name="config_typeFxCertificates" />
- </resources>
- 
++</resources>
 diff --git a/services/core/java/com/android/server/typefx/TypeFxService.java b/services/core/java/com/android/server/typefx/TypeFxService.java
 new file mode 100644
 index 000000000..1f13310e7
@@ -593,10 +594,10 @@ index 000000000..1f13310e7
 +    }
 +}
 diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
-index d2a0f0ff4..a61ef79dc 100644
+index d61865a3b..e998414a4 100644
 --- a/services/java/com/android/server/SystemServer.java
 +++ b/services/java/com/android/server/SystemServer.java
-@@ -2775,6 +2775,15 @@ public final class SystemServer implements Dumpable {
+@@ -2709,6 +2709,15 @@ public final class SystemServer implements Dumpable {
                  reportWtf("starting RuntimeService", e);
              }
              t.traceEnd();

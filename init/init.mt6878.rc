@@ -214,9 +214,6 @@ on post-fs-data
     chmod 0777 /mnt/vendor/persist/camera
     mkdir /data/vendor/camera
     chown root system /data/vendor/camera
-    chmod 0771 /data/vendor/camera
-    mkdir /data/vendor/camera
-    chown root system /data/vendor/camera
     chmod 0777 /data/vendor/camera
     mkdir /data/vendor/camera/offlinelog 0777 cameraserver audio
     chmod 755 /mnt/vendor/nvcfg/sensor

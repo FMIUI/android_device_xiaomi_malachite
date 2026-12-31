@@ -73,6 +73,20 @@ final class SceneController {
     private final int[] mValues;
     private final int mForeground, mScreen, mCall;
     private int mWritten = -1;
+    private static final int[] RETRY_MS = {250, 1000};
+    private int mRetryCount;
+    private boolean mRetryPending;
+    private final Runnable mRetryWrite = () -> {
+        mRetryPending = false;
+        apply(); // Always use the latest inputs on the handler.
+    };
+
+    private void resetRetries() {
+        if (mRetryPending) mHandler.removeCallbacks(mRetryWrite);
+        mRetryPending = false;
+        mRetryCount = 0;
+    }
+
     // Only the handler accesses the input vector and its cached result.
     private boolean mSceneDirty = true;
     private int mDesired;
@@ -120,6 +134,7 @@ final class SceneController {
             @Override
             public void onReceive(Context context, Intent intent) {
                 updateScreen(intent.getAction());
+                apply();
             }
         }, screen, null, mHandler, Context.RECEIVER_NOT_EXPORTED);
 
@@ -128,6 +143,7 @@ final class SceneController {
             @Override
             public void onReceive(Context context, Intent intent) {
                 updateCall();
+                apply();
             }
         }, new IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), null, mHandler,
                 Context.RECEIVER_NOT_EXPORTED);
@@ -143,10 +159,11 @@ final class SceneController {
             Log.e(TAG, "Cannot watch the foreground app", e);
         }
 
+        // Populate the full input vector before the first match and sysfs write.
         mHandler.post(() -> {
             updateScreen(null);
             updateCall();
-            updateForeground();
+            updateForeground(); // commits all three inputs
         });
     }
 
@@ -154,7 +171,6 @@ final class SceneController {
     private void updateCall() {
         TelecomManager telecom = mContext.getSystemService(TelecomManager.class);
         set(mCall, telecom != null && telecom.isInCall() ? ON : OFF);
-        apply();
     }
 
     /** Stock ScreenListener: on only while the screen is on and unlocked. */
@@ -169,7 +185,6 @@ final class SceneController {
                     && !mContext.getSystemService(KeyguardManager.class).isKeyguardLocked();
         }
         set(mScreen, on ? ON : OFF);
-        apply();
     }
 
     private void scheduleForegroundUpdate() {
@@ -244,7 +259,9 @@ final class SceneController {
 
     private void apply() {
         if (mSceneDirty) {
-            mDesired = mapToThermalId(mTree.match(mValues));
+            int next = mapToThermalId(mTree.match(mValues));
+            if (next != mDesired) resetRetries();
+            mDesired = next;
             mSceneDirty = false;
         }
         // A failed write must still be retried on the next unchanged event.
@@ -253,10 +270,13 @@ final class SceneController {
         try (FileWriter writer = new FileWriter(SCONFIG)) {
             writer.write(Integer.toString(id));
         } catch (IOException e) {
-            // Not remembered, so the next change tries again.
+            if (!mRetryPending && mRetryCount < RETRY_MS.length) {
+                mRetryPending = mHandler.postDelayed(mRetryWrite, RETRY_MS[mRetryCount++]);
+            }
             Log.e(TAG, "Cannot write " + SCONFIG, e);
             return;
         }
+        if (mRetryCount != 0) resetRetries();
         mWritten = id; // only once close() has flushed it to the node
         Log.i(TAG, "Thermal scene " + id);
     }

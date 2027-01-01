@@ -1,0 +1,219 @@
+From adbf09fa9abca77595729e7cb62448fb3fb0cb54 Mon Sep 17 00:00:00 2001
+From: malachite <malachite@localhost>
+Date: Fri, 1 Jan 2027 06:40:35 +0000
+Subject: [PATCH] Settings: bluetooth: add low-latency game mode switch
+
+---
+ res/values/malachite_bt_strings.xml           |   9 +
+ res/xml/bluetooth_device_details_fragment.xml |   3 +
+ .../BluetoothDetailsLowLatencyController.java | 154 ++++++++++++++++++
+ .../BluetoothDeviceDetailsFragment.java       |   2 +
+ 4 files changed, 168 insertions(+)
+ create mode 100644 res/values/malachite_bt_strings.xml
+ create mode 100644 src/com/android/settings/bluetooth/BluetoothDetailsLowLatencyController.java
+
+diff --git a/res/values/malachite_bt_strings.xml b/res/values/malachite_bt_strings.xml
+new file mode 100644
+index 0000000..c89ba09
+--- /dev/null
++++ b/res/values/malachite_bt_strings.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     SPDX-FileCopyrightText: 2026 The LineageOS Project
++     SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <string name="bluetooth_details_low_latency_title">Low latency mode</string>
++    <string name="bluetooth_details_low_latency_summary">Switch to SBC automatically while playing games</string>
++</resources>
+diff --git a/res/xml/bluetooth_device_details_fragment.xml b/res/xml/bluetooth_device_details_fragment.xml
+index a710c4b..371c32a 100644
+--- a/res/xml/bluetooth_device_details_fragment.xml
++++ b/res/xml/bluetooth_device_details_fragment.xml
+@@ -89,6 +89,9 @@
+         android:key="spatial_audio_group"
+         android:featureFlag="!com.android.settings.flags.enable_bluetooth_settings_expressive_design_read_only"/>
+ 
++    <PreferenceCategory
++        android:key="bt_low_latency_group"/>
++
+     <PreferenceCategory
+         android:key="bluetooth_profiles"/>
+ 
+diff --git a/src/com/android/settings/bluetooth/BluetoothDetailsLowLatencyController.java b/src/com/android/settings/bluetooth/BluetoothDetailsLowLatencyController.java
+new file mode 100644
+index 0000000..79c182b
+--- /dev/null
++++ b/src/com/android/settings/bluetooth/BluetoothDetailsLowLatencyController.java
+@@ -0,0 +1,154 @@
++/*
++ * SPDX-FileCopyrightText: 2026 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.bluetooth;
++
++import android.content.Context;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.text.TextUtils;
++
++import androidx.annotation.VisibleForTesting;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceFragmentCompat;
++import androidx.preference.PreferenceGroup;
++import androidx.preference.PreferenceScreen;
++import androidx.preference.SwitchPreferenceCompat;
++import androidx.preference.TwoStatePreference;
++
++import com.android.settings.R;
++import com.android.settingslib.bluetooth.A2dpProfile;
++import com.android.settingslib.bluetooth.CachedBluetoothDevice;
++import com.android.settingslib.bluetooth.LocalBluetoothProfile;
++import com.android.settingslib.core.lifecycle.Lifecycle;
++
++import java.util.LinkedHashSet;
++import java.util.Locale;
++import java.util.Set;
++
++/**
++ * Per-device toggle in Bluetooth device details that asks MalachiteBtLowLatency
++ * to switch the connected A2DP device to SBC automatically during games and
++ * restore its previous codec afterward.
++ */
++public class BluetoothDetailsLowLatencyController extends BluetoothDetailsController
++        implements Preference.OnPreferenceClickListener {
++
++    private static final String KEY_LOW_LATENCY_GROUP = "bt_low_latency_group";
++    private static final String KEY_LOW_LATENCY = "bt_low_latency";
++    private static final String SETTING_KEY = "malachite_bt_low_latency_devices";
++
++    @VisibleForTesting
++    PreferenceGroup mContainer;
++
++    public BluetoothDetailsLowLatencyController(
++            Context context,
++            PreferenceFragmentCompat fragment,
++            CachedBluetoothDevice device,
++            Lifecycle lifecycle) {
++        super(context, fragment, device, lifecycle);
++    }
++
++    @Override
++    public boolean isAvailable() {
++        return getA2dpProfile() != null;
++    }
++
++    @Override
++    public String getPreferenceKey() {
++        return KEY_LOW_LATENCY_GROUP;
++    }
++
++    @Override
++    protected void init(PreferenceScreen screen) {
++        mContainer = screen.findPreference(getPreferenceKey());
++        refresh();
++    }
++
++    @Override
++    protected void refresh() {
++        if (mContainer == null) {
++            return;
++        }
++        A2dpProfile a2dpProfile = getA2dpProfile();
++        if (a2dpProfile == null) {
++            mContainer.setVisible(false);
++            return;
++        }
++        mContainer.setVisible(true);
++        TwoStatePreference pref = mContainer.findPreference(KEY_LOW_LATENCY);
++        if (pref == null) {
++            pref = new SwitchPreferenceCompat(mContainer.getContext());
++            pref.setKey(KEY_LOW_LATENCY);
++            pref.setTitle(R.string.bluetooth_details_low_latency_title);
++            pref.setOnPreferenceClickListener(this);
++            mContainer.addPreference(pref);
++        }
++
++        pref.setEnabled(true);
++        pref.setChecked(isDeviceEnabled());
++        pref.setSummary(R.string.bluetooth_details_low_latency_summary);
++    }
++
++    @Override
++    public boolean onPreferenceClick(Preference preference) {
++        if (!TextUtils.equals(preference.getKey(), KEY_LOW_LATENCY)) {
++            return false;
++        }
++        setDeviceEnabled(((TwoStatePreference) preference).isChecked());
++        return true;
++    }
++
++    private A2dpProfile getA2dpProfile() {
++        for (LocalBluetoothProfile profile : mCachedDevice.getProfiles()) {
++            if (profile instanceof A2dpProfile) {
++                return (A2dpProfile) profile;
++            }
++        }
++        return null;
++    }
++
++    private boolean isDeviceEnabled() {
++        return readEnabledMacs().contains(normMac(mCachedDevice.getAddress()));
++    }
++
++    private void setDeviceEnabled(boolean enabled) {
++        String mac = normMac(mCachedDevice.getAddress());
++        if (mac.isEmpty()) {
++            return;
++        }
++        Set<String> macs = readEnabledMacs();
++        if (enabled) {
++            macs.add(mac);
++        } else {
++            macs.remove(mac);
++        }
++        Settings.Secure.putStringForUser(
++                mContext.getContentResolver(),
++                SETTING_KEY,
++                String.join(",", macs),
++                UserHandle.USER_CURRENT);
++    }
++
++    private Set<String> readEnabledMacs() {
++        Set<String> result = new LinkedHashSet<>();
++        String raw = Settings.Secure.getStringForUser(
++                mContext.getContentResolver(), SETTING_KEY, UserHandle.USER_CURRENT);
++        if (TextUtils.isEmpty(raw)) {
++            return result;
++        }
++        for (String entry : raw.split(",")) {
++            String mac = normMac(entry.trim());
++            if (!mac.isEmpty()) {
++                result.add(mac);
++            }
++        }
++        return result;
++    }
++
++    private static String normMac(String mac) {
++        return mac == null ? "" : mac.toUpperCase(Locale.ROOT);
++    }
++}
+diff --git a/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java b/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
+index 991c969..6decbe8 100644
+--- a/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
++++ b/src/com/android/settings/bluetooth/BluetoothDeviceDetailsFragment.java
+@@ -303,6 +303,8 @@ public class BluetoothDeviceDetailsFragment extends BluetoothDetailsConfigurable
+                     cachedDevice, lifecycle));
+             controllers.add(new BluetoothDetailsSpatialAudioController(context, this, cachedDevice,
+                     lifecycle));
++            controllers.add(new BluetoothDetailsLowLatencyController(context, this, cachedDevice,
++                    lifecycle));
+             controllers.add(new BluetoothDetailsProfilesController(context, this,
+                     localBluetoothManager,
+                     cachedDevice, lifecycle));
+-- 
+2.43.0
+

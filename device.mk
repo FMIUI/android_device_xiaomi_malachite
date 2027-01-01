@@ -138,6 +138,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/configs/permissions/miui-cameraopt.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/miui-cameraopt.xml \
     $(DEVICE_PATH)/configs/permissions/privapp-permissions-malachitecolor.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-malachitecolor.xml \
+    $(DEVICE_PATH)/configs/permissions/privapp-permissions-malachitebtlowlatency.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-malachitebtlowlatency.xml \
     $(DEVICE_PATH)/configs/permissions/miuicamera-hiddenapi-package-whitelist.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/sysconfig/miuicamera-hiddenapi-package-whitelist.xml \
     $(DEVICE_PATH)/configs/sysconfig/aperture-qr-scanner.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/sysconfig/aperture-qr-scanner.xml \
     $(DEVICE_PATH)/configs/permissions/privapp-permissions-miuicamera.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-miuicamera.xml \
@@ -501,7 +502,8 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     init.mt6878.thermal.rc \
     MalachiteThermalScene \
-    MalachiteColor
+    MalachiteColor \
+    MalachiteBtLowLatency
 
 PRODUCT_COPY_FILES += \
     $(call find-copy-subdir-files,*,$(DEVICE_PATH)/configs/mi_thermal/,$(TARGET_COPY_OUT_VENDOR)/etc) \

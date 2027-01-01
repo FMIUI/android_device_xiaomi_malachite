@@ -1,0 +1,16 @@
+//
+// SPDX-FileCopyrightText: 2026 The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// Automatically switches opted-in A2DP Bluetooth audio devices to SBC
+// (low-latency) while a game is in the foreground, and restores the previous
+// codec after exiting the game. Toggled per device from Bluetooth settings.
+android_app {
+    name: "MalachiteBtLowLatency",
+    srcs: ["src/**/*.java"],
+    certificate: "platform",
+    platform_apis: true,
+    privileged: true,
+    system_ext_specific: true,
+}

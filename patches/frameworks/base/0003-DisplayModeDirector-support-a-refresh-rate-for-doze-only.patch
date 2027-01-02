@@ -1,18 +1,9 @@
-From fefa69355a48b9315ca309ca5d17b251dd3ee809 Mon Sep 17 00:00:00 2001
-From: Zoro <techbloogeratharv@gmail.com>
-Date: Fri, 18 Dec 2026 08:15:10 +0000
+From 8ba7812a88b0e3bf4003cbdff41487f162697939 Mon Sep 17 00:00:00 2001
+From: malachite <malachite@localhost>
+Date: Sat, 2 Jan 2027 10:27:29 +0000
 Subject: [PATCH] DisplayModeDirector: support a refresh rate for doze only
 
-Some panels offer a low refresh rate only for AOD (Xiaomi's 30 Hz
-mode). Once the mode is reported, the idle timer and app requests pick
-it for normal use as well, so such kernels drop it altogether, and AOD
-stays at 60 Hz or more.
-
-Add config_dozeRefreshRate. When it is set and the display has a mode
-at that rate, a new vote below proximity and UDFPS keeps the physical
-refresh rate at or above the next higher mode while the display is on,
-and selects the doze mode while it dozes. UDFPS still raises the rate
-for a fingerprint press in AOD.
+Change-Id: I09e724736432ef69da946e8c1f53c9a760f6c18f
 ---
  core/res/res/values/config.xml                |   5 +
  core/res/res/values/symbols.xml               |   1 +
@@ -23,10 +14,10 @@ for a fingerprint press in AOD.
  create mode 100644 services/core/java/com/android/server/display/mode/DozeRefreshRateObserver.java
 
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
-index ddb571377..5e7fedb7e 100644
+index a63150608..bc7de9fb2 100644
 --- a/core/res/res/values/config.xml
 +++ b/core/res/res/values/config.xml
-@@ -3555,6 +3555,11 @@
+@@ -3659,6 +3659,11 @@
      <!-- When true, udfps vote is ignored. This feature is disabled by default. -->
      <bool name="config_ignoreUdfpsVote">false</bool>
  
@@ -39,10 +30,10 @@ index ddb571377..5e7fedb7e 100644
           represents physical port address of each display and display in this list will be marked
           as private.
 diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
-index 118be776b..f66077b91 100644
+index 26d4cd017..34cfd4f4d 100644
 --- a/core/res/res/values/symbols.xml
 +++ b/core/res/res/values/symbols.xml
-@@ -458,6 +458,7 @@
+@@ -472,6 +472,7 @@
    <java-symbol type="bool" name="config_allowPresentationOnInternalDisplay" />
    <java-symbol type="bool" name="config_enableSelfKillRecoveryBetweenInternalDisplays" />
    <java-symbol type="bool" name="config_ignoreUdfpsVote" />
@@ -51,10 +42,10 @@ index 118be776b..f66077b91 100644
    <java-symbol type="bool" name="config_enableVirtualDeviceManager" />
    <java-symbol type="array" name="config_localPrivateDisplayPorts" />
 diff --git a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
-index 32def078f..cac2fb5fc 100644
+index 7d2b8fa01..1cde093fc 100644
 --- a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
 +++ b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
-@@ -145,6 +145,7 @@ public class DisplayModeDirector {
+@@ -144,6 +144,7 @@ public class DisplayModeDirector {
      private final DisplayObserver mDisplayObserver;
      private final UdfpsObserver mUdfpsObserver;
      private final ProximitySensorObserver mSensorObserver;
@@ -62,7 +53,7 @@ index 32def078f..cac2fb5fc 100644
      private final HbmObserver mHbmObserver;
      private final SkinThermalStatusObserver mSkinThermalStatusObserver;
      private final ModeChangeObserver mModeChangeObserver;
-@@ -229,6 +230,8 @@ public class DisplayModeDirector {
+@@ -219,6 +220,8 @@ public class DisplayModeDirector {
          mDisplayObserver = new DisplayObserver(context, handler, mVotesStorage, injector,
                  modeRequestManager);
          mSensorObserver = new ProximitySensorObserver(mVotesStorage, injector);
@@ -71,7 +62,7 @@ index 32def078f..cac2fb5fc 100644
          mSkinThermalStatusObserver = new SkinThermalStatusObserver(injector, mVotesStorage,
                  mDisplayDeviceConfigProvider);
          mModeChangeObserver = mInjector.getModeChangeObserver(mVotesStorage, handler.getLooper());
-@@ -254,6 +257,7 @@ public class DisplayModeDirector {
+@@ -244,6 +247,7 @@ public class DisplayModeDirector {
          mSettingsObserver.observe();
          mBrightnessObserver.observe(sensorManager);
          mSensorObserver.observe();
@@ -79,7 +70,7 @@ index 32def078f..cac2fb5fc 100644
          mHbmObserver.observe();
          mSkinThermalStatusObserver.observe();
          mModeChangeObserver.observe();
-@@ -636,6 +640,7 @@ public class DisplayModeDirector {
+@@ -631,6 +635,7 @@ public class DisplayModeDirector {
          }
          mVotesStorage.dump(pw);
          mSensorObserver.dump(pw);
@@ -220,30 +211,30 @@ index 000000000..1a5120a13
 +    }
 +}
 diff --git a/services/core/java/com/android/server/display/mode/Vote.java b/services/core/java/com/android/server/display/mode/Vote.java
-index a0efef89c..2a3dabf33 100644
+index 9c5eb51f5..5ba8f9ad1 100644
 --- a/services/core/java/com/android/server/display/mode/Vote.java
 +++ b/services/core/java/com/android/server/display/mode/Vote.java
-@@ -150,13 +150,17 @@ interface Vote {
+@@ -152,13 +152,17 @@ interface Vote {
      // Force display to [0, 60HZ] if skin temperature is at or above CRITICAL.
-     int PRIORITY_SKIN_TEMPERATURE = 22;
+     int PRIORITY_SKIN_TEMPERATURE = 23;
  
 +    // A refresh rate meant only for doze (config_dozeRefreshRate) is voted for while the display
 +    // dozes, and kept out of normal use otherwise.
-+    int PRIORITY_DOZE_REFRESH_RATE = 23;
++    int PRIORITY_DOZE_REFRESH_RATE = 24;
 +
      // The proximity sensor needs the refresh rate to be locked in order to function, so this is
      // set to a high priority.
--    int PRIORITY_PROXIMITY = 23;
-+    int PRIORITY_PROXIMITY = 24;
+-    int PRIORITY_PROXIMITY = 24;
++    int PRIORITY_PROXIMITY = 25;
  
      // The Under-Display Fingerprint Sensor (UDFPS) needs the refresh rate to be locked in order
      // to function, so this needs to be the highest priority of all votes.
--    int PRIORITY_UDFPS = 24;
-+    int PRIORITY_UDFPS = 25;
+-    int PRIORITY_UDFPS = 25;
++    int PRIORITY_UDFPS = 26;
  
      @IntDef(prefix = { "PRIORITY_" }, value = {
              PRIORITY_DEFAULT_RENDER_FRAME_RATE,
-@@ -182,6 +186,7 @@ interface Vote {
+@@ -185,6 +189,7 @@ interface Vote {
              PRIORITY_LOW_POWER_MODE_RENDER_RATE,
              PRIORITY_FLICKER_REFRESH_RATE_SWITCH,
              PRIORITY_SKIN_TEMPERATURE,
@@ -251,7 +242,7 @@ index a0efef89c..2a3dabf33 100644
              PRIORITY_PROXIMITY,
              PRIORITY_UDFPS
      })
-@@ -328,6 +333,8 @@ interface Vote {
+@@ -331,6 +336,8 @@ interface Vote {
                  return "PRIORITY_LOW_POWER_MODE_RENDER_RATE";
              case PRIORITY_SKIN_TEMPERATURE:
                  return "PRIORITY_SKIN_TEMPERATURE";

@@ -1,8 +1,9 @@
-From 49ae6cf90cefc6acdffb448bf7c6e8f4c84a90bf Mon Sep 17 00:00:00 2001
-From: Zoro <malachite@localhost>
-Date: Tue, 29 Dec 2026 08:30:45 +0000
+From 8e39427824231a82f423fc8d2e1dd98ba50f0945 Mon Sep 17 00:00:00 2001
+From: malachite <malachite@localhost>
+Date: Sat, 2 Jan 2027 10:27:32 +0000
 Subject: [PATCH] Settings: battery: add a bypass charging switch
 
+Change-Id: Ie53745b6415fede5a806f3f78b653b90f478fb26
 ---
  res/values/malachite_strings.xml              |   5 +
  res/xml/power_usage_summary.xml               |   6 +
@@ -25,25 +26,25 @@ index d9f1ee5..e7ea729 100644
 +    <string name="malachite_bypass_charging_unplugged_summary">Connect a charger to use this</string>
  </resources>
 diff --git a/res/xml/power_usage_summary.xml b/res/xml/power_usage_summary.xml
-index 3ed5948..44d6cdb 100644
+index 46d6dfd..63877e3 100644
 --- a/res/xml/power_usage_summary.xml
 +++ b/res/xml/power_usage_summary.xml
-@@ -107,6 +107,12 @@
-         android:title="@*android:string/charging_speed"
-         settings:controller="com.android.settings.fuelgauge.ChargingSpeedPreferenceController" />
+@@ -68,6 +68,12 @@
+             settings:controller="com.android.settings.fuelgauge.ChargingSpeedPreferenceController"
+             settings:requiresService="lineagehealth" />
  
-+    <SwitchPreferenceCompat
-+        android:key="malachite_bypass_charging"
-+        android:title="@string/malachite_bypass_charging_title"
-+        android:summary="@string/malachite_bypass_charging_summary"
-+        settings:controller="com.android.settings.fuelgauge.BypassChargingPreferenceController" />
++        <SwitchPreferenceCompat
++            android:key="malachite_bypass_charging"
++            android:title="@string/malachite_bypass_charging_title"
++            android:summary="@string/malachite_bypass_charging_summary"
++            settings:controller="com.android.settings.fuelgauge.BypassChargingPreferenceController" />
 +
-     <SwitchPreferenceCompat
-         android:key="malachite_boost_charging"
-         android:title="@string/malachite_boost_charging_title"
+         <SwitchPreferenceCompat
+             android:key="malachite_boost_charging"
+             android:title="@string/malachite_boost_charging_title"
 diff --git a/src/com/android/settings/fuelgauge/BypassChargingPreferenceController.java b/src/com/android/settings/fuelgauge/BypassChargingPreferenceController.java
 new file mode 100644
-index 0000000..3fc79af
+index 0000000..1952048
 --- /dev/null
 +++ b/src/com/android/settings/fuelgauge/BypassChargingPreferenceController.java
 @@ -0,0 +1,114 @@

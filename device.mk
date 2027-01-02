@@ -92,9 +92,12 @@ PRODUCT_PACKAGES += \
     android.hardware.audio@7.1-impl \
     android.hardware.audio.effect@7.0-impl
 
-# Dolby: control app from hardware/dolby. The DAX vendor stack, its policy
-# and audio_effects.xml entries are in this tree and vendor/xiaomi/malachite.
-$(call inherit-product, hardware/dolby/dolby.mk)
+# Dolby: use ZeroOne's native ZeroDolby control app (avoids duplicate
+# privapp-permissions-dolby.xml from hardware/dolby LunarisDolby). The DAX
+# vendor stack, its policy and audio_effects.xml entries stay in this tree
+# and vendor/xiaomi/malachite.
+PRODUCT_PACKAGES += \
+    ZeroDolby
 
 # Stock's DAX tuning with the speaker tuned (configs/dolby/README.md). Headphone,
 # Bluetooth and other outputs stay stock, byte for byte.
@@ -617,10 +620,8 @@ PRODUCT_PACKAGES += \
     privapp-permissions-com.mediatek.ims.xml \
     com.mediatek.ims.config.xml
 
-# OTA: point the updater at FMIUI/FMIUI-shinkai-ota
-PRODUCT_PACKAGES += \
-    UpdaterOverlayMalachite \
-    MalachiteNoHintPixelLauncherOverlay
+# ZeroOne OS handles OTA / gesture pill natively; skip Shinkai-only overlays.
+# (UpdaterOverlayMalachite, MalachiteNoHintPixelLauncherOverlay)
 
 # TypeFx: typing animations and deletion particles in every text field, loaded from the
 # installed (updatable, presigned) TypeFx app

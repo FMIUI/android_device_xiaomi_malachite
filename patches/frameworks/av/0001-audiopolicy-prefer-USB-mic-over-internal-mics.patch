@@ -1,18 +1,19 @@
-From 79c7004c269a5731f0ce911043a2686bc6fef4dd Mon Sep 17 00:00:00 2001
-From: Zoro <techbloogeratharv@gmail.com>
-Date: Fri, 25 Dec 2026 08:58:08 +0000
+From b99e64ec301b8f36340be6b6920e5d131e60d2f4 Mon Sep 17 00:00:00 2001
+From: malachite <malachite@localhost>
+Date: Sat, 2 Jan 2027 10:27:27 +0000
 Subject: [PATCH] audiopolicy: prefer USB mic over internal mics for speaker
  calls and camcorder
 
+Change-Id: I127cbe2269e359d005e0c9e755236301c952e039
 ---
- .../audiopolicy/enginedefault/src/Engine.cpp  | 37 ++++++++++++++++---
- 1 file changed, 31 insertions(+), 6 deletions(-)
+ .../audiopolicy/enginedefault/src/Engine.cpp  | 31 +++++++++++++++++--
+ 1 file changed, 28 insertions(+), 3 deletions(-)
 
 diff --git a/services/audiopolicy/enginedefault/src/Engine.cpp b/services/audiopolicy/enginedefault/src/Engine.cpp
-index 25c223b..8fc420c 100644
+index 4b5aa67..9c13279 100644
 --- a/services/audiopolicy/enginedefault/src/Engine.cpp
 +++ b/services/audiopolicy/enginedefault/src/Engine.cpp
-@@ -639,6 +639,20 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+@@ -677,6 +677,20 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
              }
          }
  
@@ -33,7 +34,7 @@ index 25c223b..8fc420c 100644
          if (audio_is_bluetooth_out_sco_device(commDeviceType)) {
              // if SCO device is requested but no SCO device is available, fall back to default case
              device = availableDevices.getDevice(
-@@ -649,9 +663,14 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+@@ -687,9 +701,14 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
          }
          switch (commDeviceType) {
          case AUDIO_DEVICE_OUT_SPEAKER:
@@ -51,7 +52,7 @@ index 25c223b..8fc420c 100644
              break;
          case AUDIO_DEVICE_OUT_BLE_HEARING_AID:
              device = availableDevices.getDevice(
-@@ -667,6 +686,12 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+@@ -705,6 +724,12 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
                      __func__);
              FALLTHROUGH_INTENDED;
          default:    // FORCE_NONE
@@ -64,20 +65,6 @@ index 25c223b..8fc420c 100644
              device = availableDevices.getFirstExistingDevice({
                      AUDIO_DEVICE_IN_WIRED_HEADSET, AUDIO_DEVICE_IN_USB_HEADSET,
                      AUDIO_DEVICE_IN_USB_DEVICE, AUDIO_DEVICE_IN_BLUETOOTH_BLE,
-@@ -710,10 +735,10 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
-                 AUDIO_DEVICE_IN_BUILTIN_MIC});
-         break;
-     case AUDIO_SOURCE_CAMCORDER:
--        // For a device without built-in mic, adding usb device
-+        // Prefer an attached USB mic over the internal mics for video recording.
-         device = availableDevices.getFirstExistingDevice({
--                AUDIO_DEVICE_IN_BACK_MIC, AUDIO_DEVICE_IN_BUILTIN_MIC,
--                AUDIO_DEVICE_IN_USB_DEVICE});
-+                AUDIO_DEVICE_IN_USB_HEADSET, AUDIO_DEVICE_IN_USB_DEVICE,
-+                AUDIO_DEVICE_IN_BACK_MIC, AUDIO_DEVICE_IN_BUILTIN_MIC});
-         break;
-     case AUDIO_SOURCE_VOICE_DOWNLINK:
-     case AUDIO_SOURCE_VOICE_CALL:
 -- 
 2.43.0
 

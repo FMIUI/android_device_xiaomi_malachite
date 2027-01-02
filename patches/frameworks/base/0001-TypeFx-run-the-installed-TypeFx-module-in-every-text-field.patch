@@ -1,27 +1,28 @@
-From 2012cd28c9059df7a76592330593780568adf372 Mon Sep 17 00:00:00 2001
+From c3189b2800ab07f6adc8f7045b3a8034f301921d Mon Sep 17 00:00:00 2001
 From: malachite <malachite@localhost>
-Date: Thu, 31 Dec 2026 07:30:19 +0000
+Date: Sat, 2 Jan 2027 10:27:29 +0000
 Subject: [PATCH] TypeFx: run the installed TypeFx module in every text field
 
+Change-Id: Id9cffc385b9ed9d22f8a53e049994d692857b633
 ---
  core/java/android/app/ActivityThread.java     |   4 +
  core/java/android/text/Layout.java            |  29 +++
  .../view/inputmethod/InputMethodManager.java  |  51 +++++
  core/java/android/widget/TextView.java        |  13 ++
  .../internal/widget/typefx/TypeFx.java        | 207 ++++++++++++++++++
- core/res/res/values/config.xml                |  10 +-
+ core/res/res/values/config.xml                |   9 +
  core/res/res/values/symbols.xml               |   5 +-
  .../android/server/typefx/TypeFxService.java  | 127 +++++++++++
  .../java/com/android/server/SystemServer.java |   9 +
- 9 files changed, 453 insertions(+), 2 deletions(-)
+ 9 files changed, 453 insertions(+), 1 deletion(-)
  create mode 100644 core/java/com/android/internal/widget/typefx/TypeFx.java
  create mode 100644 services/core/java/com/android/server/typefx/TypeFxService.java
 
 diff --git a/core/java/android/app/ActivityThread.java b/core/java/android/app/ActivityThread.java
-index c12d23092..793c5dc4c 100644
+index 0846501bd..b21025463 100644
 --- a/core/java/android/app/ActivityThread.java
 +++ b/core/java/android/app/ActivityThread.java
-@@ -8641,6 +8641,10 @@ public final class ActivityThread extends ClientTransactionHandler
+@@ -8663,6 +8663,10 @@ public final class ActivityThread extends ClientTransactionHandler
                  throw new RuntimeException(
                      "Exception thrown in onCreate() of " + data.instrumentationName, e);
              }
@@ -94,10 +95,10 @@ index 572bd1714..499bcbdc5 100644
          int firstLine = TextUtils.unpackRangeStartFromLong(lineRange);
          int lastLine = TextUtils.unpackRangeEndFromLong(lineRange);
 diff --git a/core/java/android/view/inputmethod/InputMethodManager.java b/core/java/android/view/inputmethod/InputMethodManager.java
-index 22b380f37..0d75fd56d 100644
+index 469e2cf59..c1e2160a4 100644
 --- a/core/java/android/view/inputmethod/InputMethodManager.java
 +++ b/core/java/android/view/inputmethod/InputMethodManager.java
-@@ -134,6 +134,7 @@ import com.android.internal.protolog.ProtoLog;
+@@ -135,6 +135,7 @@ import com.android.internal.protolog.ProtoLog;
  import com.android.internal.protolog.common.LogLevel;
  import com.android.internal.util.Preconditions;
  import com.android.internal.view.IInputMethodManager;
@@ -105,7 +106,7 @@ index 22b380f37..0d75fd56d 100644
  
  import java.io.FileDescriptor;
  import java.io.PrintWriter;
-@@ -2421,6 +2422,16 @@ public final class InputMethodManager {
+@@ -2427,6 +2428,16 @@ public final class InputMethodManager {
       */
      @RavenwoodIgnore
      public boolean showSoftInput(View view, @ShowFlags int flags) {
@@ -122,7 +123,7 @@ index 22b380f37..0d75fd56d 100644
          // Re-dispatch if there is a context mismatch.
          final InputMethodManager fallbackImm = getFallbackInputMethodManagerIfNecessary(view);
          if (fallbackImm != null) {
-@@ -3471,6 +3482,17 @@ public final class InputMethodManager {
+@@ -3477,6 +3488,17 @@ public final class InputMethodManager {
       */
      @RavenwoodIgnore
      public void restartInput(View view) {
@@ -140,7 +141,7 @@ index 22b380f37..0d75fd56d 100644
          if (DEBUG) {
              Log.d(TAG, "restartInput()");
          }
-@@ -4049,6 +4071,21 @@ public final class InputMethodManager {
+@@ -4055,6 +4077,21 @@ public final class InputMethodManager {
       */
      public void updateSelection(View view, int selStart, int selEnd,
              int candidatesStart, int candidatesEnd) {
@@ -162,7 +163,7 @@ index 22b380f37..0d75fd56d 100644
          // Re-dispatch if there is a context mismatch.
          final InputMethodManager fallbackImm = getFallbackInputMethodManagerIfNecessary(view);
          if (fallbackImm != null) {
-@@ -4173,6 +4210,20 @@ public final class InputMethodManager {
+@@ -4179,6 +4216,20 @@ public final class InputMethodManager {
       * string.
       */
      public void updateCursorAnchorInfo(View view, final CursorAnchorInfo cursorAnchorInfo) {
@@ -184,7 +185,7 @@ index 22b380f37..0d75fd56d 100644
              return;
          }
 diff --git a/core/java/android/widget/TextView.java b/core/java/android/widget/TextView.java
-index d602cb87c..0521852d9 100644
+index e9b789f98..92d66a832 100644
 --- a/core/java/android/widget/TextView.java
 +++ b/core/java/android/widget/TextView.java
 @@ -255,6 +255,7 @@ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
@@ -195,7 +196,7 @@ index d602cb87c..0521852d9 100644
  import com.android.text.flags.Flags;
  
  import libcore.util.EmptyArray;
-@@ -9238,6 +9239,18 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
+@@ -9255,6 +9256,18 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
  
      @Override
      protected void onDraw(Canvas canvas) {
@@ -428,15 +429,14 @@ index 000000000..fd3858e8c
 +    }
 +}
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
-index 08aee0716..d265f2ef3 100644
+index 66bc5c720..a63150608 100644
 --- a/core/res/res/values/config.xml
 +++ b/core/res/res/values/config.xml
-@@ -8593,5 +8593,13 @@
- 
-     <!-- Whether the device enables the Wear Activity Prewarming Service -->
-     <bool name="config_enableWearActivityPrewarmingService">false</bool>
--</resources>
- 
+@@ -8612,5 +8612,14 @@
+          at runtime would lose the first registration after a factory reset to LTE. Enable on
+          devices that force 5G SA for every carrier. -->
+     <bool name="config_force_nr_sa_allowed">false</bool>
++
 +    <!-- TypeFx: package of the TypeFx app (an Xposed module) whose typing effects run in every
 +         app, loaded from wherever it is installed. It must be a system app (updates are
 +         allowed) signed with one of config_typeFxCertificates. Empty turns TypeFx off. -->
@@ -445,12 +445,13 @@ index 08aee0716..d265f2ef3 100644
 +    <!-- TypeFx: SHA-256 digests (lowercase hex) of the signing certificates accepted for
 +         config_typeFxPackage. -->
 +    <string-array name="config_typeFxCertificates" translatable="false" />
-+</resources>
+ </resources>
+ 
 diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
-index 3eb56bc1a..7846af673 100644
+index 43a2904d6..26d4cd017 100644
 --- a/core/res/res/values/symbols.xml
 +++ b/core/res/res/values/symbols.xml
-@@ -6919,5 +6919,8 @@
+@@ -6927,5 +6927,8 @@
  
    <!-- Whether the device enables the Wear Activity Prewarming Service -->
    <java-symbol type="bool" name="config_enableWearActivityPrewarmingService" />
@@ -594,10 +595,10 @@ index 000000000..1f13310e7
 +    }
 +}
 diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
-index d61865a3b..e998414a4 100644
+index 7f878559e..93dd81235 100644
 --- a/services/java/com/android/server/SystemServer.java
 +++ b/services/java/com/android/server/SystemServer.java
-@@ -2709,6 +2709,15 @@ public final class SystemServer implements Dumpable {
+@@ -2728,6 +2728,15 @@ public final class SystemServer implements Dumpable {
                  reportWtf("starting RuntimeService", e);
              }
              t.traceEnd();

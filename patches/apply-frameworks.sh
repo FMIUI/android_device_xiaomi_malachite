@@ -30,6 +30,11 @@ apply_series() {
     for op in rebase-apply rebase-merge MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD sequencer; do
       [ ! -e "$gitdir/$op" ] || fail_patch "pending Git operation in $T ($op)"
     done
+    # Skip if the exact patch content is already present (e.g. merged upstream under a different subject).
+    if git -C "$T" apply -R --check "$PWD/$F" >/dev/null 2>&1; then
+      echo "malachite-patch-already-present: $F"
+      continue
+    fi
     if ! git -C "$T" -c user.name=malachite -c user.email=malachite@localhost am -q "$PWD/$F" >/dev/null 2>&1; then
       if [ -f "$gitdir/rebase-apply/applying" ]; then
         git -C "$T" am --abort >/dev/null 2>&1 || fail_patch "inspect failed am in $T"

@@ -75,6 +75,8 @@ final class LowLatencyController {
     private final BluetoothAdapter mAdapter;
 
     private BluetoothA2dp mA2dp;
+    private BluetoothDevice mLowLatencyAllowedDevice;
+    private String mLowLatencyAllowedMac;
     private final Set<String> mEnabledMacs = new HashSet<>();
     private final Set<String> mGameSpacePkgs = new HashSet<>();
     private final Map<String, Boolean> mCategoryGameCache = new HashMap<>();
@@ -117,6 +119,7 @@ final class LowLatencyController {
             registerReceivers();
             registerTaskListener();
             connectA2dpProxy();
+            syncLowLatencyAudioMode(getActiveA2dpDevice(), true);
 
             updateForeground();
         });
@@ -317,7 +320,10 @@ final class LowLatencyController {
             int state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
             if (state == BluetoothAdapter.STATE_ON) {
                 connectA2dpProxy();
+                syncLowLatencyAudioMode(getActiveA2dpDevice(), true);
             } else if (state == BluetoothAdapter.STATE_OFF) {
+                mLowLatencyAllowedDevice = null;
+                mLowLatencyAllowedMac = null;
                 mRetryCounts.clear();
                 mHandler.removeCallbacks(mRetryApply);
             }
@@ -330,12 +336,18 @@ final class LowLatencyController {
                     BluetoothDevice.BOND_NONE);
             if (bond == BluetoothDevice.BOND_NONE) {
                 String mac = normMac(device.getAddress());
+                if (mac.equals(mLowLatencyAllowedMac)) {
+                    callSetLowLatencyAudioAllowed(device, false);
+                    mLowLatencyAllowedDevice = null;
+                    mLowLatencyAllowedMac = null;
+                }
                 removeSavedCodec(mac);
                 removeEnabledMacFromSettings(mac);
             }
             return;
         }
         if (BluetoothA2dp.ACTION_ACTIVE_DEVICE_CHANGED.equals(action)) {
+            syncLowLatencyAudioMode(device, true);
             if (mLowLatencyActive) {
                 // Restore any previously switched device that is no longer active, then switch new.
                 String activeMac = device != null ? normMac(device.getAddress()) : null;
@@ -349,6 +361,11 @@ final class LowLatencyController {
                     BluetoothProfile.STATE_DISCONNECTED);
             if (state == BluetoothProfile.STATE_CONNECTED) {
                 reconcileAll();
+            } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
+                String mac = normMac(device.getAddress());
+                if (mac.equals(mLowLatencyAllowedMac)) {
+                    syncLowLatencyAudioMode(getActiveA2dpDevice(), true);
+                }
             }
         } else if (BluetoothA2dp.ACTION_CODEC_CONFIG_CHANGED.equals(action) && device != null) {
             String mac = normMac(device.getAddress());
@@ -359,12 +376,55 @@ final class LowLatencyController {
     }
 
     private void reconcileAll() {
+        syncLowLatencyAudioMode(getActiveA2dpDevice(), true);
         if (mLowLatencyActive) {
             String activeMac = getActiveMac();
             restoreExcept(activeMac);
             applyForActiveDevice();
         } else {
             restoreAllIfNeeded();
+        }
+    }
+
+    private void syncLowLatencyAudioMode(BluetoothDevice activeDevice, boolean force) {
+        if (mAdapter == null || !mAdapter.isEnabled()) {
+            mLowLatencyAllowedDevice = null;
+            mLowLatencyAllowedMac = null;
+            return;
+        }
+        String activeMac = activeDevice != null ? normMac(activeDevice.getAddress()) : null;
+        boolean wantAllow = activeMac != null && mEnabledMacs.contains(activeMac);
+
+        if (mLowLatencyAllowedMac != null
+                && (!wantAllow || !mLowLatencyAllowedMac.equals(activeMac))) {
+            if (mLowLatencyAllowedDevice != null) {
+                callSetLowLatencyAudioAllowed(mLowLatencyAllowedDevice, false);
+            }
+            mLowLatencyAllowedDevice = null;
+            mLowLatencyAllowedMac = null;
+        }
+
+        if (wantAllow) {
+            if (force || !activeMac.equals(mLowLatencyAllowedMac)) {
+                if (callSetLowLatencyAudioAllowed(activeDevice, true)) {
+                    mLowLatencyAllowedDevice = activeDevice;
+                    mLowLatencyAllowedMac = activeMac;
+                }
+            }
+        } else if (activeDevice != null && force) {
+            callSetLowLatencyAudioAllowed(activeDevice, false);
+        }
+    }
+
+    private boolean callSetLowLatencyAudioAllowed(BluetoothDevice device, boolean allowed) {
+        String mac = normMac(device.getAddress());
+        try {
+            boolean ok = device.setLowLatencyAudioAllowed(allowed);
+            Log.i(TAG, "setLowLatencyAudioAllowed(" + mac + ", " + allowed + ")=" + ok);
+            return ok;
+        } catch (Throwable t) {
+            Log.e(TAG, "setLowLatencyAudioAllowed(" + mac + ", " + allowed + ") failed", t);
+            return false;
         }
     }
 

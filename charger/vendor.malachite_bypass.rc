@@ -12,6 +12,6 @@ on property:sys.malachite.bypass_charge=true
 on property:sys.malachite.bypass_charge=false
     stop vendor.malachite_bypass
 
-# However it ended, charge again.
-on property:init.svc.vendor.malachite_bypass=stopped
+# Fallback if stopped while the switch is off (avoids racing a restart).
+on property:init.svc.vendor.malachite_bypass=stopped && property:sys.malachite.bypass_charge=false
     write /sys/class/power_supply/battery/smart_chg 2

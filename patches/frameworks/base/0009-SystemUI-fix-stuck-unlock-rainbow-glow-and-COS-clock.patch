@@ -1,15 +1,13 @@
-From dfe00c2ff24459c722c131f5915d9e80b98dd4cc Mon Sep 17 00:00:00 2001
-From: Zoro <techbloogeratharv@gmail.com>
-Date: Fri, 25 Dec 2026 14:21:11 +0000
-Subject: [PATCH] SystemUI: fix stuck unlock rainbow glow and floating ColorOS
- clock
+From 20b73c908584573c59846b73b258938686be85e9 Mon Sep 17 00:00:00 2001
+From: malachite <malachite@localhost>
+Date: Sat, 2 Jan 2027 14:11:58 +0000
+Subject: [PATCH] SystemUI: fix stuck unlock rainbow glow and COS clock
 
 ---
  .../keyguard/ui/composable/AuthRippleScrim.kt | 90 +++++++++++--------
- .../ui/composable/LockscreenContent.kt        | 21 ++---
  .../FromLockscreenToGoneTransition.kt         |  1 +
  .../ui/viewmodel/AuthRippleScrimViewModel.kt  | 70 +++++++++++----
- 4 files changed, 117 insertions(+), 65 deletions(-)
+ 3 files changed, 108 insertions(+), 53 deletions(-)
 
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AuthRippleScrim.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AuthRippleScrim.kt
 index 1f1f432b5..21f38d45a 100644
@@ -140,44 +138,6 @@ index 1f1f432b5..21f38d45a 100644
      Box(
          modifier.fillMaxSize().drawBehind {
              val origin = viewModel.unlockOrigin
-diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
-index c65465c51..f439f975d 100644
---- a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
-+++ b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
-@@ -335,24 +335,21 @@ class LockscreenContent(
-         player?.ArtGestures()
-         if (fluidClock) {
-             val dozing by clockInteractor.isDozing.collectAsStateWithLifecycle()
-+            val clockAlpha = {
-+                min(viewModel.alpha, contentAlphaAnimatable.value) *
-+                    (1f - covered()) *
-+                    (1f - LockscreenStack.clockCover) *
-+                    (1f - (toGone() / LockscreenToGoneCosFadeEnd).coerceIn(0f, 1f)) *
-+                    aodContent()
-+            }
-             Box(Modifier.fillMaxSize().clockGlass(dozing)) {
-                 clockFace?.Overlay(
--                    alpha = {
--                        min(viewModel.alpha, contentAlphaAnimatable.value) *
--                            (1f - covered()) *
--                            (1f - LockscreenStack.clockCover) *
--                            aodContent()
--                    },
-+                    alpha = clockAlpha,
-                     unlocking = toGone,
-                 )
-             }
-             clockFace?.Extras(
--                alpha = {
--                    min(viewModel.alpha, contentAlphaAnimatable.value) *
--                        (1f - covered()) *
--                        (1f - LockscreenStack.clockCover) *
--                        aodContent()
--                },
-+                alpha = clockAlpha,
-                 unlocking = toGone,
-             )
-         }
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToGoneTransition.kt b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToGoneTransition.kt
 index d50d4c01c..46eefb84e 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToGoneTransition.kt

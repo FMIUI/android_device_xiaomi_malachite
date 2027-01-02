@@ -1,0 +1,42 @@
+From 9465b65df1667bca41e94121206a3df7876d000e Mon Sep 17 00:00:00 2001
+From: malachite <malachite@localhost>
+Date: Sat, 2 Jan 2027 14:11:59 +0000
+Subject: [PATCH] SystemUI: keep lockscreen UDFPS blur circular
+
+---
+ .../keyguard/ui/binder/DeviceEntryIconViewBinder.kt  | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/DeviceEntryIconViewBinder.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/DeviceEntryIconViewBinder.kt
+index a9fe923ea..7fa408436 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/DeviceEntryIconViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/binder/DeviceEntryIconViewBinder.kt
+@@ -125,9 +125,8 @@ object DeviceEntryIconViewBinder {
+                 if (height <= 0 || width <= 0) {
+                     return@OnLayoutChangeListener
+                 }
+-                if (height == oldBottom - oldTop && width == oldRight - oldLeft) {
+-                    return@OnLayoutChangeListener
+-                }
++                // Always keep BackgroundBlurDrawable circular (setCornerRadius is a no-op if
++                // unchanged); skipping when size matches can leave a recreated blur stuck at 0f.
+                 v?.background?.let {
+                     if (it is BackgroundBlurDrawable) {
+                         it.setCornerRadius(min(height, width).toFloat() / 2f)
+@@ -310,6 +309,13 @@ object DeviceEntryIconViewBinder {
+                                 setVisible(false, false)
+                             }
+                         bgView.addOnLayoutChangeListener(layoutChangeListener)
++                        // Re-apply after layout in case bgView was 0x0 when the blur was created.
++                        bgView.post {
++                            val r = min(bgView.width, bgView.height) / 2f
++                            if (r > 0f) {
++                                (bgView.background as? BackgroundBlurDrawable)?.setCornerRadius(r)
++                            }
++                        }
+                         // The blur region only knows the drawable's own alpha: follow the alpha
+                         // the icon is really drawn with (keyguard root fade on unlock, shade
+                         // drag) so the blur does not outlive the icon.
+-- 
+2.43.0
+

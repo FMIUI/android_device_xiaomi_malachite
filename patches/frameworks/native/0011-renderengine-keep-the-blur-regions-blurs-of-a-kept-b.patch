@@ -1,8 +1,7 @@
-From edf446d4321df3acddbc08419c2c7498e61b6f40 Mon Sep 17 00:00:00 2001
+From 165e52524bb58df06421e4380c50f39fb72d1c90 Mon Sep 17 00:00:00 2001
 From: x <x@x>
 Date: Thu, 10 Dec 2026 12:27:01 +0530
-Subject: [PATCH 11/11] renderengine: keep the blur regions' blurs of a kept
- backdrop
+Subject: [PATCH] renderengine: keep the blur regions' blurs of a kept backdrop
 
 Over a kept backdrop, the lowest blurring layer's blur regions are
 still blurred again on every frame, once per radius over the rect their
@@ -20,10 +19,10 @@ using it. The cache is dropped with the backdrop.
  2 files changed, 55 insertions(+)
 
 diff --git a/libs/renderengine/skia/SkiaRenderEngine.cpp b/libs/renderengine/skia/SkiaRenderEngine.cpp
-index 1db709305e..fec6c48604 100644
+index 7986deb..1cb0a4a 100644
 --- a/libs/renderengine/skia/SkiaRenderEngine.cpp
 +++ b/libs/renderengine/skia/SkiaRenderEngine.cpp
-@@ -1137,6 +1137,7 @@ void SkiaRenderEngine::drawLayersInternal(
+@@ -1138,6 +1138,7 @@ void SkiaRenderEngine::drawLayersInternal(
          if (!backdropHit) {
              mBackdropValid = false;
              mBackdropBlurImage = nullptr;
@@ -31,7 +30,7 @@ index 1db709305e..fec6c48604 100644
              backdropStore = mLastBackdropKeyValid && mLastBackdropKey == backdropKey;
              if (backdropStore) {
                  mBackdropKey = backdropKey;
-@@ -1150,6 +1151,7 @@ void SkiaRenderEngine::drawLayersInternal(
+@@ -1151,6 +1152,7 @@ void SkiaRenderEngine::drawLayersInternal(
              mLastBackdropKeyValid = false;
              mBackdropValid = false;
              mBackdropBlurImage = nullptr;
@@ -39,7 +38,7 @@ index 1db709305e..fec6c48604 100644
          }
      }
  
-@@ -1492,6 +1494,49 @@ void SkiaRenderEngine::drawLayersInternal(
+@@ -1531,6 +1533,49 @@ void SkiaRenderEngine::drawLayersInternal(
                          if (!regionsBlurRect.intersect(regionsRect)) {
                              continue;
                          }
@@ -80,7 +79,7 @@ index 1db709305e..fec6c48604 100644
 +                                }
 +                            }
 +                            if (kept) {
-+                                for (const BlurRegion& region : regions) {
++                                for (const GlassRegion& region : regions) {
 +                                    drawRegion(kept, blurRect, region);
 +                                }
 +                                continue;
@@ -90,7 +89,7 @@ index 1db709305e..fec6c48604 100644
                              SFTRACE_NAME("BlurRegion");
                              temporaryBlurredImage =
 diff --git a/libs/renderengine/skia/SkiaRenderEngine.h b/libs/renderengine/skia/SkiaRenderEngine.h
-index 23c592fc94..29dc4336e6 100644
+index 23c592f..29dc433 100644
 --- a/libs/renderengine/skia/SkiaRenderEngine.h
 +++ b/libs/renderengine/skia/SkiaRenderEngine.h
 @@ -309,6 +309,16 @@ private:

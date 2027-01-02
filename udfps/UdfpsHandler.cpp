@@ -105,23 +105,24 @@ static bool readBool(int fd) {
     return c != '0';
 }
 
-static disp_event_resp* parseDispEvent(int fd) {
-    static char event_data[1024] = {0};
-    ssize_t size = read(fd, event_data, sizeof(event_data));
-
-    if (size < 0) {
-        LOG(ERROR) << "read fod event failed";
-        return nullptr;
+// Keep FOD transitions in order, including a trailing OFF in the same read.
+// The one-byte payload can leave the next header unaligned.
+template <typename Callback>
+static void dispatchFodEvents(const unsigned char* cursor, size_t left, Callback notify) {
+    while (left >= sizeof(disp_event)) {
+        disp_event event;
+        memcpy(&event, cursor, sizeof(event));
+        if (event.length < sizeof(event) || event.length > left) break;
+        if (event.type == MI_DISP_EVENT_FOD && event.length > sizeof(event)) {
+            int value = cursor[sizeof(event)];
+            bool ready = value & LOCAL_HBM_UI_READY;
+            bool low = value & FOD_LOW_BRIGHTNESS_CAPTURE;
+            notify(!ready ? TARGET_BRIGHTNESS_OFF
+                          : (low ? TARGET_BRIGHTNESS_110NIT : TARGET_BRIGHTNESS_1000NIT));
+        }
+        cursor += event.length;
+        left -= event.length;
     }
-    // FOD events carry one payload byte after the header; without it data[0]
-    // would be left over from the previous event.
-    if (size < sizeof(struct disp_event) + 1) {
-        LOG(ERROR) << "Invalid event size " << size << ", expect at least "
-                   << sizeof(struct disp_event) + 1;
-        return nullptr;
-    }
-
-    return (struct disp_event_resp*)&event_data[0];
 }
 
 // AOD brightness. At 30 Hz the panel ignores the backlight: it shows AOD at its high level
@@ -239,12 +240,14 @@ static void aodBrightnessLoop() {
         if (power != MI_DISP_POWER_LP1 && power != MI_DISP_POWER_LP2) {
             continue;
         }
-        if (readDynamicFps() != AOD_FPS) {
-            continue;
-        }
+        // A return to the applied level cancels a pending change even outside
+        // 30 Hz. No sysfs read is needed when there is nothing to write.
         int want = backlight >= AOD_HIGH_BACKLIGHT_MIN ? DOZE_BRIGHTNESS_HBM : DOZE_BRIGHTNESS_LBM;
         if (want == applied) {
             pending = -1;
+            continue;
+        }
+        if (readDynamicFps() != AOD_FPS) {
             continue;
         }
         if (applied >= 0) {
@@ -358,32 +361,21 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
 
             while (true) {
                 int rc = poll(&dispEventPoll, 1, -1);
-                if (rc < 0) {
-                    LOG(ERROR) << "failed to poll " << DISP_FEATURE_PATH << ", err: " << rc;
+                if (rc < 0 && errno == EINTR) continue;
+                if (rc <= 0 || !(dispEventPoll.revents & POLLIN)) {
+                    std::this_thread::sleep_for(std::chrono::seconds(1));
                     continue;
                 }
-
-                struct disp_event_resp* response = parseDispEvent(fd);
-                if (response == nullptr) {
+                unsigned char buf[1024];
+                ssize_t size = TEMP_FAILURE_RETRY(read(fd, buf, sizeof(buf)));
+                if (size < 0 && errno == EAGAIN) continue;
+                if (size <= 0) {
+                    std::this_thread::sleep_for(std::chrono::seconds(1));
                     continue;
                 }
-
-                if (response->base.type != MI_DISP_EVENT_FOD) {
-                    LOG(ERROR) << "unexpected display event: " << response->base.type;
-                    continue;
-                }
-
-                int value = response->data[0];
-                LOG(DEBUG) << "received data: " << std::bitset<8>(value);
-
-                bool localHbmUiReady = value & LOCAL_HBM_UI_READY;
-                bool requestLowBrightnessCapture = value & FOD_LOW_BRIGHTNESS_CAPTURE;
-
-                mDevice->extCmd(mDevice, COMMAND_NIT,
-                                localHbmUiReady
-                                        ? (requestLowBrightnessCapture ? TARGET_BRIGHTNESS_110NIT
-                                                                       : TARGET_BRIGHTNESS_1000NIT)
-                                        : TARGET_BRIGHTNESS_OFF);
+                dispatchFodEvents(buf, static_cast<size_t>(size), [this](int target) {
+                    mDevice->extCmd(mDevice, COMMAND_NIT, target);
+                });
             }
         }).detach();
     }
@@ -487,7 +479,10 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
             operationActive_ = true;
             lowLightFailed_ = false;
         }
-        setLightSensor(true);
+        // Do not subscribe to ALS when this authentication cannot use it.
+        // An opt-in during an existing operation takes effect at the next start.
+        setLightSensor(lowLightSupported_ && lowLightLux_ >= 0 && lowLightBrightness_ >= 0 &&
+                       android::base::GetBoolProperty(LOWLIGHT_SWITCH_PROP, false));
         // goodix sends "waiting for finger" (21) only after a finished match, not after
         // a cancelled one, so an app prompt after a PIN or face unlock never armed FOD.
         // On FPC units in AOD/screen-off, InputReader disables normal touch after entering
@@ -844,6 +839,7 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
     }
 
     void applyLightSensorLocked() {
+        if (!sensorWanted_) lux_ = -1.0f;
         if (sensorQueue_ == nullptr || sensorWanted_ == sensorEnabled_) {
             return;
         }
@@ -854,19 +850,27 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
                 return;
             }
         } else {
-            ASensorEventQueue_disableSensor(sensorQueue_, lightSensor_);
-            // A reading from before is no longer current.
-            lux_ = -1.0f;
+            if (ASensorEventQueue_disableSensor(sensorQueue_, lightSensor_) < 0) {
+                LOG(ERROR) << "failed to disable the light sensor";
+                return;  // Still enabled. Retry on the next request.
+            }
         }
         sensorEnabled_ = sensorWanted_;
     }
 
     static int onLightEvents(int /*fd*/, int /*events*/, void* data) {
         auto* self = static_cast<XiaomiMalachiteUdfpsHandler*>(data);
-        ASensorEvent event;
-        while (ASensorEventQueue_getEvents(self->sensorQueue_, &event, 1) > 0) {
-            if (event.type == ASENSOR_TYPE_LIGHT) {
-                self->lux_ = event.light;
+        ASensorEvent events[8];
+        ssize_t count;
+        while ((count = ASensorEventQueue_getEvents(self->sensorQueue_, events, 8)) > 0) {
+            // Drain queued samples even after disable, but never republish them.
+            std::lock_guard<std::mutex> lock(self->sensorLock_);
+            if (!self->sensorWanted_ || !self->sensorEnabled_) continue;
+            for (ssize_t i = count; i > 0; --i) {
+                if (events[i - 1].type == ASENSOR_TYPE_LIGHT) {
+                    self->lux_ = events[i - 1].light;
+                    break;
+                }
             }
         }
         return 1;  // keep receiving
@@ -940,50 +944,100 @@ class XiaomiMalachiteUdfpsHandler : public UdfpsHandler {
         ioctl(fd.get(), MI_DISP_IOCTL_REGISTER_EVENT, &req);
 
         int power = -1;
+        using Clock = std::chrono::steady_clock;
+        constexpr int kPollMs = 200;
+        constexpr int kMaxAttempts = 3;
+        int failures = 0;
+        Clock::time_point retryAt{};
+        // Last accepted request. The driver performs the transition asynchronously.
         bool asleep = false;
         int reapplyCount = 0;
         struct pollfd pfd = {.fd = fd.get(), .events = POLLIN, .revents = 0};
         while (true) {
             bool doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
             // Nothing reports the switch to 30 Hz, so check while dozing.
-            int rc = poll(&pfd, 1, doze ? 200 : -1);
+            // A failed resume also needs a timer after the panel leaves doze.
+            const bool retryPending = failures > 0 && failures < kMaxAttempts;
+            int rc = poll(&pfd, 1, (doze || retryPending) ? kPollMs : -1);
             if (rc < 0) {
+                if (errno == EINTR) continue;
+                PLOG(ERROR) << "AOD touch: display poll failed";
+                std::this_thread::sleep_for(std::chrono::seconds(1));
                 continue;
             }
             if (rc > 0) {
-                char buf[256];
-                ssize_t size = read(fd.get(), buf, sizeof(buf));
-                if (size < (ssize_t)(sizeof(disp_event) + sizeof(int))) {
+                if (!(pfd.revents & POLLIN)) {
+                    std::this_thread::sleep_for(std::chrono::seconds(1));
                     continue;
                 }
-                disp_event_resp* ev = (disp_event_resp*)buf;
-                if (ev->base.type != MI_DISP_EVENT_POWER) {
+                char buf[1024];
+                ssize_t size = TEMP_FAILURE_RETRY(read(fd.get(), buf, sizeof(buf)));
+                if (size < 0 && errno == EAGAIN) continue;
+                if (size <= 0) {
+                    std::this_thread::sleep_for(std::chrono::seconds(1));
                     continue;
                 }
-                memcpy(&power, ev->data, sizeof(power));
-                doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
+                // The driver can return a complete power transition in one read.
+                // Remember blanking, but issue commands only for the final state.
+                size_t left = static_cast<size_t>(size);
+                const char* cursor = buf;
+                bool found = false;
+                while (left >= sizeof(disp_event)) {
+                    disp_event event;
+                    memcpy(&event, cursor, sizeof(event));
+                    if (event.length < sizeof(event) || event.length > left) break;
+                    if (event.type == MI_DISP_EVENT_POWER &&
+                        event.length >= sizeof(event) + sizeof(power)) {
+                        int previous = power;
+                        memcpy(&power, cursor + sizeof(event), sizeof(power));
+                        found = true;
+                        doze = power == MI_DISP_POWER_LP1 || power == MI_DISP_POWER_LP2;
+                        if (power == MI_DISP_POWER_ON && previous != power) failures = 0;
+                        if (!doze && power != MI_DISP_POWER_ON) {
+                            failures = 0;
+                            asleep = false;
+                            reapplyCount = 0;
+                        }
+                    }
+                    cursor += event.length;
+                    left -= event.length;
+                }
+                if (!found) continue;
             }
             if (!doze && power != MI_DISP_POWER_ON) {
                 // Screen off: the driver's own blank suspend handles the touch IC from here,
                 // and it resumes it itself when the screen comes back on.
+                failures = 0;
                 asleep = false;
                 reapplyCount = 0;
                 continue;
             }
-            bool want = doze && readDynamicFps() == AOD_FPS;
+            // An unreadable refresh rate is not a request to leave gesture mode.
+            // A real display-on event still resumes without consulting sysfs.
+            const int fps = doze ? readDynamicFps() : 0;
+            if (doze && fps <= 0) continue;
+            bool want = doze && fps == AOD_FPS;
             if (want == asleep) {
+                failures = 0;
                 if (want && reapplyCount > 0) {
                     reapplyCount--;
                     reapplyTouchFodIfEnabled();
                 }
                 continue;
             }
+            // Duplicate power events must not consume the retry budget early.
+            if (failures >= kMaxAttempts || (failures > 0 && Clock::now() < retryAt)) {
+                continue;
+            }
             int arg[MAX_BUF_SIZE] = {TOUCH_ID, Touch_Power_Status, want ? 0 : 1};
             if (ioctl(touch.get(), TOUCH_IOC_SET_CUR_VALUE, &arg) < 0) {
                 PLOG(ERROR) << "AOD touch sleep: failed to set " << (want ? "suspend" : "resume");
-            } else {
-                LOG(INFO) << "AOD touch " << (want ? "suspended (gesture mode)" : "resumed");
+                ++failures;
+                retryAt = Clock::now() + std::chrono::milliseconds(kPollMs);
+                continue;
             }
+            failures = 0;
+            LOG(INFO) << "AOD touch " << (want ? "suspended (gesture mode)" : "resumed");
             asleep = want;
             // Re-assert Touch_Fod_Enable immediately and on the next two 200 ms ticks after
             // entering gesture mode so the queued suspend work cannot drop it.

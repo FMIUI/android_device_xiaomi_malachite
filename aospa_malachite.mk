@@ -10,6 +10,12 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 # Inherit from device makefile.
 $(call inherit-product, device/xiaomi/malachite/device.mk)
 
+# Under-display fingerprint: ship UDFPS icon and animation packs
+TARGET_HAS_UDFPS := true
+
+# MediaTek has no Qualcomm services or vendor properties
+TARGET_DISABLE_QTI_HOOKS := true
+
 # Inherit from the AOSPA (PenguinOS) configuration.
 $(call inherit-product, vendor/aospa/target/product/aospa-target.mk)
 
